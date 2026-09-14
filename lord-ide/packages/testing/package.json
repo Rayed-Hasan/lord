@@ -1,0 +1,32 @@
+{
+  "name": "@lord/testing",
+  "version": "0.1.0",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "scripts": {
+    "build": "tsc",
+    "dev": "tsc -w",
+    "test": "vitest run",
+    "test:e2e": "playwright test",
+    "test:integration": "vitest run --dir test/integration",
+    "typecheck": "tsc --noEmit",
+    "clean": "rimraf dist"
+  },
+  "dependencies": {
+    "@lord/core": "workspace:*",
+    "@playwright/test": "^1.63.0",
+    "@testcontainers/mongodb": "^11.0.0",
+    "@testcontainers/mysql": "^11.0.0",
+    "@testcontainers/postgresql": "^11.0.0",
+    "@testcontainers/redis": "^11.0.0",
+    "execa": "^10.0.1",
+    "testcontainers": "^11.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^20.17.0",
+    "rimraf": "^6.0.1",
+    "typescript": "^5.7.2",
+    "vitest": "^3.2.7"
+  }
+}
