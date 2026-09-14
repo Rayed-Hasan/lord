@@ -1,0 +1,41 @@
+name: Feature Request
+description: Suggest a new feature or improvement for LORD IDE
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem does this solve?
+      placeholder: Describe the problem or limitation you're hitting.
+    validations:
+      required: true
+
+  - type: textarea
+    id: solution
+    attributes:
+      label: Describe your proposed solution
+      placeholder: How would you like this to work?
+    validations:
+      required: true
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Agent Sidebar
+        - MCP Hub
+        - CLI / claw agent
+        - Playwright Testing
+        - Testcontainers
+        - Editor / UI
+        - Extensions / Skills
+        - Public APIs
+        - Website
+        - Other
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      placeholder: Have you considered any other approaches?

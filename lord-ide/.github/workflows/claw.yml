@@ -1,0 +1,32 @@
+name: claw (Rust)
+
+on:
+  push:
+    paths: ['vendor/claw-code/**', 'scripts/build-claw.mjs', '.github/workflows/claw.yml']
+  pull_request:
+    paths: ['vendor/claw-code/**', 'scripts/build-claw.mjs', '.github/workflows/claw.yml']
+
+jobs:
+  build:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: vendor/claw-code/rust
+
+      - name: Build claw
+        run: cargo build --workspace
+        working-directory: vendor/claw-code/rust
+
+      - name: Test claw
+        run: cargo test --workspace
+        working-directory: vendor/claw-code/rust
+        continue-on-error: true
