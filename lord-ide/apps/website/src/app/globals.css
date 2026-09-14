@@ -1,0 +1,51 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --lord-bg: #0a0a0a;
+  --lord-surface: #111111;
+  --lord-border: #1f1f1f;
+  --lord-text: #d4d4d4;
+  --lord-muted: #6b6b6b;
+  --lord-accent: #c8a97e;
+  --lord-green: #4ec994;
+  --lord-blue: #7fb0d4;
+  --lord-purple: #a78bfa;
+  --lord-orange: #f97316;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+html { scroll-behavior: smooth; }
+
+body {
+  background: var(--lord-bg);
+  color: var(--lord-text);
+  font-family: var(--font-sans), system-ui, sans-serif;
+}
+
+::selection { background: rgba(200,169,126,0.2); }
+
+::-webkit-scrollbar { width: 6px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: #2a2a2a; border-radius: 3px; }
+::-webkit-scrollbar-thumb:hover { background: #3a3a3a; }
+
+/* Gradient text utility */
+.text-gradient {
+  background: linear-gradient(135deg, #c8a97e 0%, #e8c99e 50%, #c8a97e 100%);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  background-clip: text;
+}
+
+/* Glow effect */
+.glow-accent {
+  box-shadow: 0 0 30px rgba(200,169,126,0.15), 0 0 60px rgba(200,169,126,0.05);
+}
+
+/* Code font */
+.font-code {
+  font-family: var(--font-mono), 'Menlo', 'Monaco', monospace;
+}
