@@ -1,0 +1,36 @@
+{
+  "name": "@lord/cli",
+  "version": "0.1.0",
+  "type": "module",
+  "bin": {
+    "lord": "./dist/bin/lord.js",
+    "claw": "./dist/bin/claw.js"
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "scripts": {
+    "build": "tsc",
+    "dev": "tsc -w",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "clean": "rimraf dist"
+  },
+  "dependencies": {
+    "@lord/agent-runtime": "workspace:*",
+    "@lord/core": "workspace:*",
+    "@lord/mcp-hub": "workspace:*",
+    "@lord/testing": "workspace:*",
+    "chalk": "^5.3.0",
+    "commander": "^13.1.0",
+    "execa": "^10.0.1",
+    "ora": "^8.1.1",
+    "which": "^5.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^20.17.0",
+    "@types/which": "^3.0.4",
+    "rimraf": "^6.0.1",
+    "typescript": "^5.7.2",
+    "vitest": "^3.2.7"
+  }
+}
