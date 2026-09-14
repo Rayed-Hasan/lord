@@ -1,35 +1,60 @@
-# Upstream snapshots — local reference only (Zed, Void, Playwright, etc.)
-# Do not vendor these trees into git; they are 10k+ files of third-party source.
+# Upstream snapshots & zip archives — local reference only
 extracted/
 *.zip
 
-# Dependencies & caches
+# Dependencies & package managers
 node_modules/
+**/node_modules/
 .pnpm-store/
+
+# Build outputs & caches
+dist/
+**/dist/
+dist-releases/
+**/dist-releases/
 .turbo/
+**/.turbo/
 .next/
+**/.next/
 target/
+**/target/
 *.tsbuildinfo
+coverage/
+**/.port_sessions/
+**/.omx/
 
-# Secrets
-.env
-.env.local
-.env.*.local
-
-# OS / editor
-.DS_Store
-Thumbs.db
-desktop.ini
-.idea/
-
-# Logs
-*.log
-
-# Binary installers / placeholder releases
+# Binary executables & installers
+claw-bin/
+**/claw-bin/
 *.exe
 *.msi
 *.dmg
 *.AppImage
 *.deb
 *.rpm
-lord-ide/dist-releases/
+*.dll
+*.dylib
+*.so
+
+# Secrets & environment
+.env
+.env.local
+.env.*.local
+*.pem
+*.key
+
+# OS & Editor files
+.DS_Store
+Thumbs.db
+desktop.ini
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# Logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+pnpm-debug.log*
+
