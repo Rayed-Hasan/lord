@@ -1,0 +1,59 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --lord-bg: #0d0d0d;
+  --lord-surface: #141414;
+  --lord-surface-2: #1a1a1a;
+  --lord-border: #2d2d2d;
+  --lord-text: #d4d4d4;
+  --lord-text-muted: #858585;
+  --lord-accent: #c8a97e;
+  --lord-accent-dim: rgba(200, 169, 126, 0.1);
+  --lord-green: #4ec994;
+  --lord-blue: #7fb0d4;
+  --lord-error: #f44747;
+  --font-sans: 'Inter', system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', 'Menlo', 'Monaco', monospace;
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html,
+body {
+  height: 100%;
+  background-color: var(--lord-bg);
+  color: var(--lord-text);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* Scrollbar styling */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #3d3d3d;
+  border-radius: 3px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #555;
+}
+
+/* Selection */
+::selection {
+  background: rgba(200, 169, 126, 0.25);
+}

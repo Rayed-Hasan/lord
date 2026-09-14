@@ -1,0 +1,190 @@
+// LORD IDE — Integrated Terminal with claw CLI agent
+
+'use client';
+
+import React, { useRef, useEffect, useState } from 'react';
+import { X, Maximize2, Plus } from 'lucide-react';
+
+interface TerminalProps {
+  onClose: () => void;
+}
+
+interface TerminalLine {
+  type: 'input' | 'output' | 'agent' | 'error';
+  content: string;
+}
+
+const WELCOME_LINES: TerminalLine[] = [
+  { type: 'output', content: 'LORD IDE Terminal — claw CLI Agent enabled' },
+  { type: 'output', content: 'Type `claw` to start an AI-powered terminal session.' },
+  { type: 'output', content: 'Example: claw "explain this codebase"' },
+  { type: 'output', content: '' },
+];
+
+export function Terminal({ onClose }: TerminalProps) {
+  const [lines, setLines] = useState<TerminalLine[]>(WELCOME_LINES);
+  const [input, setInput] = useState('');
+  const bottomRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [lines]);
+
+  useEffect(() => {
+    inputRef.current?.focus();
+  }, []);
+
+  const runAgent = async (prompt: string) => {
+    try {
+      const res = await fetch('/api/agent', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ agentType: 'code', message: prompt }),
+      });
+      if (!res.ok || !res.body) throw new Error(`status ${res.status}`);
+
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
+      let full = '';
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const parts = buffer.split('\n\n');
+        buffer = parts.pop() ?? '';
+        for (const part of parts) {
+          const eventLine = part.split('\n').find((l) => l.startsWith('event: '));
+          const dataLine = part.split('\n').find((l) => l.startsWith('data: '));
+          if (!eventLine || !dataLine) continue;
+          const event = eventLine.slice(7);
+          if (event === 'delta') {
+            const data = JSON.parse(dataLine.slice(6)) as { delta?: string };
+            if (data.delta) {
+              full += data.delta;
+              setLines((prev) => {
+                const next = [...prev];
+                const last = next[next.length - 1];
+                if (last?.type === 'agent') last.content = full;
+                else next.push({ type: 'agent', content: full });
+                return next;
+              });
+            }
+          }
+        }
+      }
+    } catch (err) {
+      setLines((prev) => [
+        ...prev,
+        {
+          type: 'error',
+          content: `[claw] Agent backend unreachable: ${err instanceof Error ? err.message : err}`,
+        },
+      ]);
+    }
+  };
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!input.trim()) return;
+
+    const command = input.trim();
+    const newLines: TerminalLine[] = [
+      ...lines,
+      { type: 'input' as const, content: `$ ${command}` },
+    ];
+    setLines(newLines);
+
+    if (command === 'clear' || command === 'cls') {
+      setLines([]);
+      setInput('');
+      return;
+    }
+    if (command.startsWith('claw ')) {
+      const prompt = command.slice(5).trim();
+      setInput('');
+      setLines([...newLines, { type: 'agent' as const, content: '[claw] …' }]);
+      void runAgent(prompt);
+      return;
+    }
+    if (command === 'help') {
+      setLines([
+        ...newLines,
+        { type: 'output' as const, content: 'claw <request> — ask the LORD terminal agent' },
+        { type: 'output' as const, content: 'clear — clear the terminal' },
+      ]);
+      setInput('');
+      return;
+    }
+    setLines([
+      ...newLines,
+      { type: 'output' as const, content: `Command not found: ${command}. Type 'claw <request>' to use the agent.` },
+    ]);
+    setInput('');
+  };
+
+  return (
+    <div className="flex flex-col h-56 bg-[#0d0d0d] border-t border-[#2d2d2d] shrink-0">
+      {/* Terminal header */}
+      <div className="flex items-center justify-between px-3 h-8 bg-[#1a1a1a] border-b border-[#2d2d2d] shrink-0">
+        <div className="flex items-center gap-2">
+          <span className="text-[11px] font-semibold uppercase tracking-widest text-[#858585]">
+            Terminal
+          </span>
+          <span className="text-[10px] text-[#c8a97e] bg-[#c8a97e1a] px-1.5 py-0.5 rounded">
+            claw
+          </span>
+        </div>
+        <div className="flex items-center gap-1">
+          <button aria-label="New terminal" className="text-[#858585] hover:text-[#d4d4d4] p-1">
+            <Plus size={12} />
+          </button>
+          <button aria-label="Maximize terminal" className="text-[#858585] hover:text-[#d4d4d4] p-1">
+            <Maximize2 size={12} />
+          </button>
+          <button onClick={onClose} aria-label="Close terminal" className="text-[#858585] hover:text-[#d4d4d4] p-1">
+            <X size={12} />
+          </button>
+        </div>
+      </div>
+
+      {/* Terminal output */}
+      <div
+        className="flex-1 overflow-y-auto p-2 font-mono text-[12px] leading-5 cursor-text"
+        onClick={() => inputRef.current?.focus()}
+      >
+        {lines.map((line, i) => (
+          <div
+            key={i}
+            className={
+              line.type === 'input' ? 'text-[#d4d4d4]' :
+              line.type === 'agent' ? 'text-[#c8a97e]' :
+              line.type === 'error' ? 'text-[#f44747]' :
+              'text-[#858585]'
+            }
+          >
+            {line.content || <br />}
+          </div>
+        ))}
+
+        {/* Input line */}
+        <form onSubmit={handleSubmit} className="flex items-center gap-1 mt-1">
+          <span className="text-[#c8a97e]">$</span>
+          <input
+            ref={inputRef}
+            type="text"
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+            className="flex-1 bg-transparent text-[#d4d4d4] outline-none font-mono text-[12px]"
+            aria-label="Terminal input"
+            autoComplete="off"
+            spellCheck={false}
+          />
+        </form>
+
+        <div ref={bottomRef} />
+      </div>
+    </div>
+  );
+}
