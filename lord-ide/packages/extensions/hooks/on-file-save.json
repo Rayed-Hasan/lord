@@ -1,0 +1,12 @@
+{
+  "version": "v1",
+  "id": "lord-lint-on-save",
+  "name": "Lint & Format on Save",
+  "description": "Automatically lint and format files when saved in the IDE.",
+  "trigger": "PostFileSave",
+  "matcher": "\\.(ts|tsx|js|jsx|mjs|cjs)$",
+  "action": {
+    "type": "command",
+    "command": "npx eslint --fix \"$FILE\" && npx prettier --write \"$FILE\""
+  }
+}

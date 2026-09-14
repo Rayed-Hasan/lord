@@ -1,0 +1,10 @@
+{
+  "id": "review",
+  "name": "Code Review",
+  "description": "Perform a thorough code review with structured findings across critical, major, minor, and suggestion categories.",
+  "prompt": "Perform a thorough code review of the provided code or files. Structure your review as:\n\n## Summary\nBrief overall assessment.\n\n## Issues\n- 🔴 **Critical**: Security vulnerabilities, data loss risks, crashes\n- 🟠 **Major**: Logic errors, performance problems, architectural issues\n- 🟡 **Minor**: Style inconsistencies, missing edge cases, dead code\n- 🔵 **Suggestion**: Improvements, better patterns, nice-to-haves\n\n## Verdict\nOverall quality score (1-10) and whether it's ready to merge.",
+  "tags": ["review", "quality", "security", "code"],
+  "author": "LORD IDE Team",
+  "version": "1.0.0",
+  "shortcut": "/review"
+}

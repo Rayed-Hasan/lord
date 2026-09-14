@@ -1,0 +1,10 @@
+{
+  "id": "document",
+  "name": "Document",
+  "description": "Generate comprehensive documentation including JSDoc, README sections, and usage examples.",
+  "prompt": "Generate complete documentation for the provided code. Include:\n- Module/class/function-level JSDoc/TSDoc comments\n- Usage examples with real code\n- Parameter descriptions and return types\n- Error conditions and edge cases\n- A README section if this is a module\n\nMatch the documentation style already used in the codebase.",
+  "tags": ["docs", "jsdoc", "readme", "documentation"],
+  "author": "LORD IDE Team",
+  "version": "1.0.0",
+  "shortcut": "/document"
+}

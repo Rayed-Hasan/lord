@@ -1,0 +1,10 @@
+{
+  "id": "webperf",
+  "name": "Web Performance",
+  "description": "Audit web application performance and provide concrete, prioritized improvements.",
+  "prompt": "Audit the provided code or component for web performance issues. Check for:\n- Render blocking resources\n- Unnecessary re-renders (React/Vue/etc.)\n- Missing memoization\n- Large bundle size contributors\n- Image optimization opportunities\n- Missing lazy loading\n- Inefficient data fetching patterns\n- Missing caching strategies\n\nFor each issue, provide a severity rating and the specific code fix.",
+  "tags": ["performance", "web", "optimization", "core-web-vitals"],
+  "author": "LORD IDE Team",
+  "version": "1.0.0",
+  "shortcut": "/webperf"
+}

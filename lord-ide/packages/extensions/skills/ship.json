@@ -1,0 +1,10 @@
+{
+  "id": "ship",
+  "name": "Ship",
+  "description": "Commit, test, and create a PR — end-to-end in one shot.",
+  "prompt": "Help the developer ship their current changes:\n1. Analyze the git diff and summarize what changed\n2. Generate a conventional commit message (feat/fix/refactor/etc.)\n3. Identify which tests should be run for these changes\n4. Draft a clear, concise PR description with: Summary, Changes, Testing, Screenshots (if UI)\n5. Flag any concerns before shipping",
+  "tags": ["git", "commit", "pr", "ship", "deploy"],
+  "author": "LORD IDE Team",
+  "version": "1.0.0",
+  "shortcut": "/ship"
+}

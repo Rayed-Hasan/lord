@@ -1,0 +1,10 @@
+{
+  "id": "spec",
+  "name": "Write Spec",
+  "description": "Generate a detailed technical specification from a feature description.",
+  "prompt": "Generate a detailed technical specification for the described feature. Include:\n\n## Overview\nWhat this feature does and why it's needed.\n\n## Requirements\nFunctional and non-functional requirements as a checklist.\n\n## Technical Design\n- Data models / schema changes\n- API endpoints or function signatures\n- Architecture decisions and trade-offs\n\n## Implementation Plan\nOrdered list of implementation tasks, each small enough to complete in one session.\n\n## Open Questions\nThings that need decisions before or during implementation.",
+  "tags": ["spec", "planning", "requirements", "design"],
+  "author": "LORD IDE Team",
+  "version": "1.0.0",
+  "shortcut": "/spec"
+}

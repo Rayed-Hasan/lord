@@ -1,0 +1,11 @@
+{
+  "version": "v1",
+  "id": "lord-session-context",
+  "name": "Session Startup Context",
+  "description": "Injects project context into every new agent session so agents understand the workspace immediately.",
+  "trigger": "SessionStart",
+  "action": {
+    "type": "agent",
+    "prompt": "At the start of this session, briefly orient yourself by reading the README.md (if present) and the top-level package.json or equivalent manifest. Note the project name, main language/stack, and any lord-specific config in .lord/config.json. Keep this context in mind for all responses in this session. Do not narrate this orientation to the user — just silently note it."
+  }
+}

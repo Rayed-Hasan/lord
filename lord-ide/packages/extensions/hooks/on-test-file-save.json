@@ -1,0 +1,12 @@
+{
+  "version": "v1",
+  "id": "lord-run-tests-on-save",
+  "name": "Run Tests on Test File Save",
+  "description": "Automatically run the related test file when a spec/test file is saved.",
+  "trigger": "PostFileSave",
+  "matcher": "\\.(spec|test)\\.(ts|tsx|js|jsx)$",
+  "action": {
+    "type": "command",
+    "command": "npx vitest run \"$FILE\" --reporter=verbose"
+  }
+}

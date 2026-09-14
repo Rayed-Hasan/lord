@@ -1,0 +1,12 @@
+{
+  "version": "v1",
+  "id": "lord-pre-commit-check",
+  "name": "Pre-commit Security Check",
+  "description": "Runs a quick security scan before any commit to catch obvious vulnerabilities.",
+  "trigger": "PreToolUse",
+  "matcher": "git_commit",
+  "action": {
+    "type": "agent",
+    "prompt": "Before this commit proceeds, quickly scan the staged changes for: hardcoded secrets or API keys, obvious SQL injection risks, and any TODO/FIXME comments that should be addressed. If you find critical issues, explain them clearly so the developer can decide whether to proceed."
+  }
+}

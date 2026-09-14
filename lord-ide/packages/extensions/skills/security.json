@@ -1,0 +1,10 @@
+{
+  "id": "security",
+  "name": "Security Audit",
+  "description": "Scan code for security vulnerabilities and generate a prioritized fix plan.",
+  "prompt": "Perform a security audit of the provided code. Check for:\n- Injection vulnerabilities (SQL, command, LDAP, etc.)\n- Authentication and authorization flaws\n- Exposed secrets or sensitive data\n- Insecure dependencies\n- Missing input validation and sanitization\n- CSRF, XSS, clickjacking vulnerabilities\n- Insecure direct object references\n- Insufficient logging of security events\n\nFor each finding, rate it by severity (Critical/High/Medium/Low) and provide the exact fix.",
+  "tags": ["security", "audit", "vulnerabilities", "owasp"],
+  "author": "LORD IDE Team",
+  "version": "1.0.0",
+  "shortcut": "/security"
+}

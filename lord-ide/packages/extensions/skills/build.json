@@ -1,0 +1,10 @@
+{
+  "id": "build",
+  "name": "Build & Fix",
+  "description": "Compile the project and automatically fix any build errors in one shot.",
+  "prompt": "Run the project build command. If there are errors, analyze each error carefully and fix them one by one. Show the fix for each error with a brief explanation. After all fixes, confirm the build would succeed.",
+  "tags": ["build", "compile", "errors", "fix"],
+  "author": "LORD IDE Team",
+  "version": "1.0.0",
+  "shortcut": "/build"
+}

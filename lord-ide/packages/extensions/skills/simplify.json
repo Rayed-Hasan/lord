@@ -1,0 +1,10 @@
+{
+  "id": "simplify",
+  "name": "Simplify",
+  "description": "Reduce code complexity without changing behavior.",
+  "prompt": "Analyze the provided code and simplify it. Goals:\n- Reduce cyclomatic complexity\n- Remove duplication (DRY principle)\n- Replace verbose patterns with idiomatic alternatives\n- Improve naming for clarity\n- Reduce nesting depth\n\nShow the simplified version with a brief explanation of each change. Ensure all behavior is preserved.",
+  "tags": ["refactor", "complexity", "clean", "simplify"],
+  "author": "LORD IDE Team",
+  "version": "1.0.0",
+  "shortcut": "/simplify"
+}
