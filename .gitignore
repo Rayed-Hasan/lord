@@ -1,0 +1,35 @@
+# Upstream snapshots — local reference only (Zed, Void, Playwright, etc.)
+# Do not vendor these trees into git; they are 10k+ files of third-party source.
+extracted/
+*.zip
+
+# Dependencies & caches
+node_modules/
+.pnpm-store/
+.turbo/
+.next/
+target/
+*.tsbuildinfo
+
+# Secrets
+.env
+.env.local
+.env.*.local
+
+# OS / editor
+.DS_Store
+Thumbs.db
+desktop.ini
+.idea/
+
+# Logs
+*.log
+
+# Binary installers / placeholder releases
+*.exe
+*.msi
+*.dmg
+*.AppImage
+*.deb
+*.rpm
+lord-ide/dist-releases/
