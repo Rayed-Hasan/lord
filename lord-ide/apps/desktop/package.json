@@ -1,0 +1,76 @@
+{
+  "name": "@lord/desktop",
+  "version": "0.1.0",
+  "description": "LORD IDE — the agent-first coding IDE (desktop shell)",
+  "main": "./dist/main.js",
+  "scripts": {
+    "dev": "npm run build && electron .",
+    "build": "tsc",
+    "start": "electron .",
+    "typecheck": "tsc --noEmit",
+    "test": "echo \"(desktop e2e covered by @lord/testing)\" && exit 0",
+    "clean": "rimraf dist release",
+    "package": "npm run build && electron-builder",
+    "package:win": "npm run build && electron-builder --win",
+    "package:mac": "npm run build && electron-builder --mac",
+    "package:linux": "npm run build && electron-builder --linux"
+  },
+  "dependencies": {
+    "@lord/agent-runtime": "workspace:*",
+    "@lord/core": "workspace:*",
+    "@lord/mcp-hub": "workspace:*",
+    "@lord/public-apis": "workspace:*",
+    "@lord/testing": "workspace:*",
+    "@lord/ui": "workspace:*",
+    "electron-updater": "^6.3.9"
+  },
+  "devDependencies": {
+    "@types/node": "^20.17.0",
+    "electron": "^34.0.0",
+    "electron-builder": "^25.1.8",
+    "rimraf": "^6.0.1",
+    "typescript": "^5.7.2"
+  },
+  "build": {
+    "appId": "dev.lordide.app",
+    "productName": "LORD IDE",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**/*",
+      "renderer/**/*"
+    ],
+    "extraResources": [
+      {
+        "from": "../../packages/extensions/skills",
+        "to": "skills",
+        "filter": ["**/*"]
+      },
+      {
+        "from": "resources/bin",
+        "to": "bin",
+        "filter": ["**/*"]
+      }
+    ],
+    "win": {
+      "target": ["nsis", "zip", "msi"],
+      "artifactName": "LORD-IDE-Setup-${version}.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true
+    },
+    "mac": {
+      "target": ["dmg", "zip"],
+      "category": "public.app-category.developer-tools",
+      "artifactName": "LORD-IDE-${version}-${arch}.${ext}"
+    },
+    "linux": {
+      "target": ["AppImage", "deb", "rpm"],
+      "category": "Development",
+      "artifactName": "LORD-IDE-${version}.${ext}"
+    }
+  }
+}

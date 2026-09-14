@@ -1,0 +1,257 @@
+// LORD IDE — Electron Main Process
+// Hosts the agent runtime, MCP hub and shell command execution in the main
+// process and exposes them to the renderer over a typed IPC bridge.
+
+import { app, BrowserWindow, ipcMain, shell, Menu } from 'electron';
+import { join, resolve } from 'path';
+import { autoUpdater } from 'electron-updater';
+import { AgentRuntime } from '@lord/agent-runtime';
+import { runCommand } from '@lord/testing';
+import { homedir } from 'os';
+
+const isDev = process.env.NODE_ENV === 'development';
+const isMac = process.platform === 'darwin';
+
+let mainWindow: BrowserWindow | null = null;
+let runtime: AgentRuntime | null = null;
+
+function getRuntime(): AgentRuntime {
+  if (!runtime) {
+    runtime = new AgentRuntime();
+  }
+  return runtime;
+}
+
+function createWindow(): void {
+  mainWindow = new BrowserWindow({
+    width: 1440,
+    height: 900,
+    minWidth: 900,
+    minHeight: 600,
+    titleBarStyle: isMac ? 'hiddenInset' : 'hidden',
+    backgroundColor: '#0d0d0d',
+    show: false,
+    webPreferences: {
+      nodeIntegration: false,
+      contextIsolation: true,
+      preload: join(__dirname, 'preload.js'),
+      spellcheck: false,
+    },
+  });
+
+  // Load the IDE renderer
+  if (isDev) {
+    void mainWindow.loadURL('http://localhost:3000');
+  } else {
+    void mainWindow.loadFile(join(__dirname, '../renderer/index.html'));
+  }
+
+  mainWindow.once('ready-to-show', () => {
+    mainWindow?.show();
+    mainWindow?.focus();
+  });
+
+  mainWindow.on('closed', () => {
+    mainWindow = null;
+  });
+
+  // Open external links in the system browser
+  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+    if (url.startsWith('https://') || url.startsWith('http://')) {
+      void shell.openExternal(url);
+    }
+    return { action: 'deny' };
+  });
+}
+
+function buildApplicationMenu(): void {
+  const template: Electron.MenuItemConstructorOptions[] = [
+    ...(isMac ? [{ role: 'appMenu' as const }] : []),
+    { role: 'fileMenu' as const },
+    { role: 'editMenu' as const },
+    {
+      label: 'View',
+      submenu: [
+        { role: 'reload' as const },
+        { role: 'forceReload' as const },
+        { type: 'separator' as const },
+        { role: 'resetZoom' as const },
+        { role: 'zoomIn' as const },
+        { role: 'zoomOut' as const },
+        { type: 'separator' as const },
+        { role: 'togglefullscreen' as const },
+        { role: 'toggleDevTools' as const },
+      ],
+    },
+    {
+      label: 'Agent',
+      submenu: [
+        {
+          label: 'Open Agent Sidebar',
+          accelerator: 'CmdOrCtrl+Shift+A',
+          click: () => mainWindow?.webContents.send('lord:open-agent-sidebar'),
+        },
+        {
+          label: 'New Agent Session',
+          accelerator: 'CmdOrCtrl+Shift+N',
+          click: () => mainWindow?.webContents.send('lord:new-agent-session'),
+        },
+        { type: 'separator' as const },
+        {
+          label: 'Open MCP Hub',
+          accelerator: 'CmdOrCtrl+Shift+M',
+          click: () => mainWindow?.webContents.send('lord:open-mcp-hub'),
+        },
+      ],
+    },
+    { role: 'windowMenu' as const },
+    {
+      role: 'help' as const,
+      submenu: [
+        {
+          label: 'LORD IDE Documentation',
+          click: () => shell.openExternal('https://docs.lordide.dev'),
+        },
+        {
+          label: 'GitHub',
+          click: () => shell.openExternal('https://github.com/lordide/lord-ide'),
+        },
+        {
+          label: 'Discord Community',
+          click: () => shell.openExternal('https://discord.gg/lordide'),
+        },
+      ],
+    },
+  ];
+
+  Menu.setApplicationMenu(Menu.buildFromTemplate(template));
+}
+
+app.whenReady().then(() => {
+  buildApplicationMenu();
+  createWindow();
+  getRuntime();
+
+  if (!isDev) {
+    autoUpdater.checkForUpdatesAndNotify().catch(() => {});
+  }
+
+  app.on('activate', () => {
+    if (BrowserWindow.getAllWindows().length === 0) {
+      createWindow();
+    }
+  });
+});
+
+app.on('window-all-closed', () => {
+  if (!isMac) app.quit();
+});
+
+app.on('before-quit', () => {
+  void runtime?.dispose();
+});
+
+// ─── Basic IPC ────────────────────────────────────────────────────────────────
+
+ipcMain.handle('lord:get-platform', () => process.platform);
+ipcMain.handle('lord:get-version', () => app.getVersion());
+ipcMain.handle('lord:open-external', (_event, url: string) => {
+  if (typeof url === 'string' && /^https?:\/\//.test(url)) {
+    return shell.openExternal(url);
+  }
+  throw new Error('Only http(s) URLs can be opened');
+});
+
+// ─── Agent IPC ────────────────────────────────────────────────────────────────
+
+ipcMain.handle('lord:agent:create-session', (_e, agentType: string, provider?: string) => {
+  const rt = getRuntime();
+  return rt.createSession(agentType as never, (provider as never) ?? 'lord-free');
+});
+
+ipcMain.handle('lord:agent:skills', () => {
+  return getRuntime().getSkills().map((s) => ({
+    id: s.id,
+    name: s.name,
+    description: s.description,
+    tags: s.tags,
+  }));
+});
+
+ipcMain.handle(
+  'lord:agent:send',
+  async (
+    _e,
+    payload: { sessionId: string; message: string; skill?: string },
+    onChunk?: unknown,
+  ) => {
+    const rt = getRuntime();
+    const session = rt.getSession(payload.sessionId);
+    if (!session) throw new Error('Unknown session');
+    // Stream to renderer via webContents
+    const win = mainWindow;
+    const promptOptions: import('@lord/agent-runtime').AgentPromptOptions = {};
+    if (payload.skill !== undefined) promptOptions.skill = payload.skill;
+    return rt.sendMessage(
+      payload.sessionId,
+      payload.message,
+      promptOptions,
+      (chunk) => {
+        if (chunk.delta && win && !win.isDestroyed()) {
+          win.webContents.send('lord:agent:delta', { sessionId: payload.sessionId, delta: chunk.delta });
+        }
+      },
+    );
+  },
+);
+
+// ─── Public APIs IPC ──────────────────────────────────────────────────────────
+
+ipcMain.handle('lord:apis:search', (_e, query: string, category?: string) => {
+  return getRuntime().searchPublicApis(query ?? '', category);
+});
+
+// ─── MCP IPC ──────────────────────────────────────────────────────────────────
+
+ipcMain.handle('lord:mcp:status', () => getRuntime().mcpHub.getStatus());
+
+ipcMain.handle('lord:mcp:start', async (_e, id: string) => {
+  const st = await getRuntime().mcpHub.start(id);
+  return { id: st.id, state: st.state, pid: st.pid ?? null };
+});
+
+ipcMain.handle('lord:mcp:stop', async (_e, id: string) => {
+  await getRuntime().mcpHub.stop(id);
+  return { id, state: 'stopped' };
+});
+
+// ─── Terminal IPC ─────────────────────────────────────────────────────────────
+
+ipcMain.handle(
+  'lord:terminal:run',
+  async (
+    _e,
+    payload: { command: string; args?: string[]; cwd?: string; timeoutMs?: number },
+  ) => {
+    // Only allow executing from a workspace directory — never the OS root
+    const cwd = payload.cwd ? resolve(payload.cwd) : homedir();
+    if (cwd === resolve('/')) throw new Error('Refusing to run at filesystem root');
+
+    return runCommand(payload.command, payload.args ?? [], {
+      cwd,
+      timeoutMs: Math.min(payload.timeoutMs ?? 120_000, 600_000),
+      onOutput: (data) => {
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.webContents.send('lord:terminal:output', data);
+        }
+      },
+    });
+  },
+);
+
+// Path of the bundled claw binary for the terminal panel
+ipcMain.handle('lord:terminal:claw-path', () => {
+  const bin = process.platform === 'win32' ? 'claw.exe' : 'claw';
+  if (isDev) return resolve(process.cwd(), '../..', 'claw-bin', bin);
+  return join(process.resourcesPath, 'bin', bin);
+});
