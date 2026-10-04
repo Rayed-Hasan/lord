@@ -124,3 +124,7 @@ export class LordCLI {
 }
 
 export * from './commands/index.js';
+
+// Phase 6 — DevOps Command Center
+export * from './security/index.js';
+export * from './daemon/index.js';

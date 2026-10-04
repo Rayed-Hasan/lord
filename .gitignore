@@ -1,6 +1,22 @@
 # Upstream snapshots & zip archives — local reference only
 extracted/
+*-extracted/
+ZCode-main-extracted/
 *.zip
+*.tar.gz
+*.tgz
+*.rar
+
+# Knowledge graphs & Second Brain local outputs (generated via graphify)
+graphify-out/
+obsidian-vault/
+.obsidian/
+.graphify/
+*.canvas
+
+# Agent handoff, AI rules, workflows & local planning
+LORD_IDE_MASTER_AGENT_HANDOFF.md
+.agents/
 
 # Dependencies & package managers
 node_modules/
@@ -22,6 +38,10 @@ target/
 coverage/
 **/.port_sessions/
 **/.omx/
+.cache/
+**/.cache/
+*.tmp
+*.temp
 
 # Binary executables & installers
 claw-bin/
@@ -44,6 +64,7 @@ claw-bin/
 *.key
 
 # OS & Editor files
+.freebuff/
 .DS_Store
 Thumbs.db
 desktop.ini
@@ -57,4 +78,3 @@ desktop.ini
 npm-debug.log*
 yarn-debug.log*
 pnpm-debug.log*
-

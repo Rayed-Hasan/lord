@@ -8,3 +8,9 @@ export * from './components/Card.js';
 export * from './components/Spinner.js';
 export * from './components/Tooltip.js';
 export * from './themes/index.js';
+
+// Phase 6 — Git UI v2
+export * from './git/index.js';
+
+// Phase 7 — Plugin Marketplace
+export * from './plugin-store/index.js';

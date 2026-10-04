@@ -23,6 +23,13 @@ export * from './byoa/index.js';
 export { createProvider, LordFreeProvider } from './providers/index.js';
 export type { LLMProvider, StreamChunk } from './providers/index.js';
 
+// Phase 2 — The Agent Collective
+export * from './council/council.js';
+export * from './workflow/compiler.js';
+export * from './workflow/bus.js';
+export * from './workflow/plan-mode.js';
+export * from './context/compactor.js';
+
 export interface AgentPromptOptions {
   workspaceRoot?: string;
   activeFilePath?: string;

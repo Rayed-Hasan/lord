@@ -4,6 +4,15 @@
 // Ships with the full agent-skills library (33 SKILL.md workflows from
 // addyosmani/agent-skills, MIT) plus LORD's own shortcut skills (/build,
 // /review, /ship, /spec, /simplify, /security, /document, /webperf).
+//
+// Phase 7 — Plugin Marketplace: manifest system, lifecycle state machine,
+// CDN distribution, built-in plugins, and user-config expansion.
+
+export * from './manifest/index.js';
+export * from './config/index.js';
+export * from './lifecycle/index.js';
+export * from './cdn/index.js';
+export * from './builtin/index.js';
 
 import * as fs from 'fs';
 import * as path from 'path';

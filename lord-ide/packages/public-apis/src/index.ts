@@ -6,6 +6,8 @@ import type { PublicAPI } from '@lord/core';
 
 import apisJson from './data/apis.json' with { type: 'json' };
 
+export { generateTypedSdk, generateSdkPackageJson } from './sdk.js';
+
 /** The full public-apis dataset shipped with LORD (1,800+ entries) */
 export const PUBLIC_APIS: PublicAPI[] = apisJson as PublicAPI[];
 

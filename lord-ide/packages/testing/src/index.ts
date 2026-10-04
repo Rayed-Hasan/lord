@@ -1,6 +1,8 @@
 // LORD IDE — @lord/testing
 // First-class testing infrastructure: Microsoft Playwright for web automation
 // and Testcontainers (Node + .NET) for real-infrastructure integration tests.
+// Phase 5 additions: self-healing selectors, autonomous browser agent,
+// coverage overlay models, and AI test generation.
 
 import { spawn } from 'child_process';
 import { writeFile, mkdir, rm } from 'fs/promises';
@@ -8,6 +10,13 @@ import { join, resolve } from 'path';
 import { tmpdir } from 'os';
 import type { TestRunResult, TestFailure, ShellCommandResult } from '@lord/core';
 import { lordBus, EVENTS } from '@lord/core';
+
+// Phase 5 — Testing Fortress additions
+export * from './healing/selectors.js';
+export * from './healing/browser-agent.js';
+export * from './coverage/index.js';
+export * from './recorder/index.js';
+export * from './dashboard/index.js';
 
 export interface PlaywrightTestOptions {
   browser?: 'chromium' | 'firefox' | 'webkit';
