@@ -2,20 +2,157 @@
 @tailwind components;
 @tailwind utilities;
 
+/*
+ * Phase 8.2 — theme tokens generated from @lord/ui `themeToCssVars`.
+ * Dark is the default (`:root`); light activates via `[data-theme='light']`.
+ * Both blocks emit the identical variable *names*, so switching themes only
+ * changes color values — geometry never shifts.
+ */
 :root {
-  --lord-bg: #0d0d0d;
-  --lord-surface: #141414;
-  --lord-surface-2: #1a1a1a;
-  --lord-border: #2d2d2d;
-  --lord-text: #d4d4d4;
-  --lord-text-muted: #858585;
-  --lord-accent: #c8a97e;
-  --lord-accent-dim: rgba(200, 169, 126, 0.1);
-  --lord-green: #4ec994;
-  --lord-blue: #7fb0d4;
-  --lord-error: #f44747;
+  --color-brand: #c8a97e;
+  --color-icon-blue: #7fb0d4;
+  --color-accent: #26221a;
+  --color-background: #0d0d0d;
+  --color-background-alt: #181818;
+  --color-header: #1a1a1a;
+  --color-panel: #1e1e1e;
+  --color-sidebar: #141414;
+  --color-surface: #141414;
+  --color-surface-hover: #2a2d2e;
+  --color-card: #1a1a1a;
+  --color-card-selected: #2a2d2e;
+  --color-popover: #1e1e1e;
+  --color-menu: #1e1e1e;
+  --color-menu-hover: #2a2d2e;
+  --color-input: #1e1e1e;
+  --color-input-focused: #1e1e1e;
+  --color-foreground: #d4d4d4;
+  --color-foreground-subtle: #858585;
+  --color-foreground-subtlest: #6b6b6b;
+  --color-foreground-inverse: #0d0d0d;
+  --color-border: #2d2d2d;
+  --color-border-hover: #3d3d3d;
+  --color-card-border: #2d2d2d;
+  --color-popover-border: #3d3d3d;
+  --color-input-border: #3d3d3d;
+  --color-input-border-hover: #555555;
+  --color-input-border-focused: #c8a97e;
+  --color-success: #4ec994;
+  --color-success-foreground: #0d0d0d;
+  --color-warning: #f59e0b;
+  --color-warning-foreground: #0d0d0d;
+  --color-destructive: #f44747;
+  --color-destructive-foreground: #0d0d0d;
+  --color-idle-task: #7fb0d4;
+  --color-idle-task-surface: #16222e;
+  --color-diff-added: #0f2a1c;
+  --color-diff-added-foreground: #7ee2a8;
+  --color-diff-removed: #2c1416;
+  --color-diff-removed-foreground: #ff9d9d;
+  --color-interaction-ask-surface: #17232e;
+  --color-interaction-ask-foreground: #7fb0d4;
+  --color-interaction-ask-fill: #7fb0d4;
+  --color-interaction-confirmation-surface: #12301f;
+  --color-interaction-confirmation-foreground: #4ec994;
+  --color-workflow-rule: #1f1f1f;
+  --color-workflow-trace: #343434;
+  --color-workflow-trace-strong: #9a9a9a;
+  --color-toast: #1f1f1f;
+  --color-tooltip: #2a2d2e;
+  --color-tooltip-foreground: #d4d4d4;
+  --color-tooltip-tag: #3d4450;
+  --color-tooltip-tag-foreground: #d4d4d4;
+  --color-tag: #2a2d2e;
+  --color-find-highlight: #4f4317;
+  --color-find-highlight-active: #6b581c;
+  --color-hover: #2a2d2e;
+  --color-selected: #2a2d2e;
+  --color-primary: #c8a97e;
+  --color-primary-foreground: #0d0d0d;
+  --color-secondary: #2a2d2e;
+  --ui-font-size: 14px;
+  --ui-xl: 18px;
+  --ui-lg: 16px;
+  --ui-base: 14px;
+  --ui-caption: 13px;
+  --ui-sm: 12px;
+  --ui-xs: 10px;
+  --ui-2xs: 9px;
+
   --font-sans: 'Inter', system-ui, sans-serif;
   --font-mono: 'JetBrains Mono', 'Menlo', 'Monaco', monospace;
+}
+
+[data-theme='light'] {
+  --color-brand: #7a5c2e;
+  --color-icon-blue: #0969da;
+  --color-accent: #f4ecd8;
+  --color-background: #ffffff;
+  --color-background-alt: #f6f7f9;
+  --color-header: #f3f4f6;
+  --color-panel: #f7f8fa;
+  --color-sidebar: #f6f7f9;
+  --color-surface: #f4f5f7;
+  --color-surface-hover: #e9eaee;
+  --color-card: #ffffff;
+  --color-card-selected: #eef2f8;
+  --color-popover: #ffffff;
+  --color-menu: #ffffff;
+  --color-menu-hover: #eceef2;
+  --color-input: #ffffff;
+  --color-input-focused: #ffffff;
+  --color-foreground: #1c2024;
+  --color-foreground-subtle: #57606a;
+  --color-foreground-subtlest: #6a737d;
+  --color-foreground-inverse: #ffffff;
+  --color-border: #e2e4e8;
+  --color-border-hover: #c9ccd2;
+  --color-card-border: #e2e4e8;
+  --color-popover-border: #d7dade;
+  --color-input-border: #c9ccd2;
+  --color-input-border-hover: #a9adb5;
+  --color-input-border-focused: #7a5c2e;
+  --color-success: #15803d;
+  --color-success-foreground: #ffffff;
+  --color-warning: #b45309;
+  --color-warning-foreground: #ffffff;
+  --color-destructive: #b91c1c;
+  --color-destructive-foreground: #ffffff;
+  --color-idle-task: #0369a1;
+  --color-idle-task-surface: #e3eff8;
+  --color-diff-added: #e6ffec;
+  --color-diff-added-foreground: #116329;
+  --color-diff-removed: #ffebe9;
+  --color-diff-removed-foreground: #82071e;
+  --color-interaction-ask-surface: #e8f1fb;
+  --color-interaction-ask-foreground: #0369a1;
+  --color-interaction-ask-fill: #0369a1;
+  --color-interaction-confirmation-surface: #e6f4ea;
+  --color-interaction-confirmation-foreground: #116329;
+  --color-workflow-rule: #e8eaed;
+  --color-workflow-trace: #c9ccd2;
+  --color-workflow-trace-strong: #8c9199;
+  --color-toast: #ffffff;
+  --color-tooltip: #1c2024;
+  --color-tooltip-foreground: #ffffff;
+  --color-tooltip-tag: #e8eaed;
+  --color-tooltip-tag-foreground: #1c2024;
+  --color-tag: #eceef1;
+  --color-find-highlight: #ffe8a3;
+  --color-find-highlight-active: #ffd72e;
+  --color-hover: #e9eaee;
+  --color-selected: #dde4ef;
+  --color-primary: #7a5c2e;
+  --color-primary-foreground: #ffffff;
+  --color-secondary: #eceef1;
+  --ui-font-size: 14px;
+  --ui-xl: 18px;
+  --ui-lg: 16px;
+  --ui-base: 14px;
+  --ui-caption: 13px;
+  --ui-sm: 12px;
+  --ui-xs: 10px;
+  --ui-2xs: 9px;
 }
 
 * {
@@ -27,14 +164,14 @@
 html,
 body {
   height: 100%;
-  background-color: var(--lord-bg);
-  color: var(--lord-text);
+  background-color: var(--color-background);
+  color: var(--color-foreground);
   font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
 
-/* Scrollbar styling */
+/* Scrollbar styling — tokens only */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
@@ -45,15 +182,15 @@ body {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #3d3d3d;
+  background: var(--color-border-hover);
   border-radius: 3px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #555;
+  background: var(--color-foreground-subtlest);
 }
 
-/* Selection */
+/* Selection — brand token at 25%, no ad-hoc rgba */
 ::selection {
-  background: rgba(200, 169, 126, 0.25);
+  background: color-mix(in srgb, var(--color-brand) 25%, transparent);
 }

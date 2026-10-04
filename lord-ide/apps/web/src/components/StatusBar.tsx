@@ -12,37 +12,37 @@ interface StatusBarProps {
 export function StatusBar({ onToggleTerminal }: StatusBarProps) {
   return (
     <div
-      className="flex items-center justify-between h-6 bg-[#1a1a1a] border-t border-[#2d2d2d] px-3 text-[11px] text-[#858585] shrink-0 select-none"
+      className="flex items-center justify-between h-6 bg-header border-t border-border px-3 text-ui-xs text-foreground-subtle shrink-0 select-none"
       role="status"
       aria-label="Status bar"
     >
       {/* Left side */}
       <div className="flex items-center gap-3">
-        <span className="flex items-center gap-1 text-[#c8a97e] font-semibold">
+        <span className="flex items-center gap-1 text-brand font-semibold">
           <GitBranch size={11} />
           main
         </span>
         <span className="flex items-center gap-1">
-          <CheckCircle2 size={11} className="text-[#4ec994]" />
+          <CheckCircle2 size={11} className="text-success" />
           No problems
         </span>
       </div>
 
       {/* Center — agent status */}
       <div className="flex items-center gap-1">
-        <Bot size={11} className="text-[#c8a97e]" />
-        <span className="text-[#c8a97e]">LORD Agent Ready</span>
+        <Bot size={11} className="text-brand" />
+        <span className="text-brand">LORD Agent Ready</span>
       </div>
 
       {/* Right side */}
       <div className="flex items-center gap-3">
         <span className="flex items-center gap-1">
-          <Wifi size={11} className="text-[#4ec994]" />
+          <Wifi size={11} className="text-success" />
           MCP Connected
         </span>
         <button
           onClick={onToggleTerminal}
-          className="flex items-center gap-1 hover:text-[#d4d4d4] transition-colors"
+          className="flex items-center gap-1 hover:text-foreground transition-colors"
           aria-label="Toggle terminal"
           title="Toggle Terminal"
         >

@@ -125,25 +125,25 @@ export function Terminal({ onClose }: TerminalProps) {
   };
 
   return (
-    <div className="flex flex-col h-56 bg-[#0d0d0d] border-t border-[#2d2d2d] shrink-0">
+    <div className="flex flex-col h-56 bg-background border-t border-border shrink-0">
       {/* Terminal header */}
-      <div className="flex items-center justify-between px-3 h-8 bg-[#1a1a1a] border-b border-[#2d2d2d] shrink-0">
+      <div className="flex items-center justify-between px-3 h-8 bg-header border-b border-border shrink-0">
         <div className="flex items-center gap-2">
-          <span className="text-[11px] font-semibold uppercase tracking-widest text-[#858585]">
+          <span className="text-ui-xs font-semibold uppercase tracking-widest text-foreground-subtle">
             Terminal
           </span>
-          <span className="text-[10px] text-[#c8a97e] bg-[#c8a97e1a] px-1.5 py-0.5 rounded">
+          <span className="text-ui-xs text-brand bg-accent px-1.5 py-0.5 rounded">
             claw
           </span>
         </div>
         <div className="flex items-center gap-1">
-          <button aria-label="New terminal" className="text-[#858585] hover:text-[#d4d4d4] p-1">
+          <button aria-label="New terminal" className="text-foreground-subtle hover:text-foreground p-1">
             <Plus size={12} />
           </button>
-          <button aria-label="Maximize terminal" className="text-[#858585] hover:text-[#d4d4d4] p-1">
+          <button aria-label="Maximize terminal" className="text-foreground-subtle hover:text-foreground p-1">
             <Maximize2 size={12} />
           </button>
-          <button onClick={onClose} aria-label="Close terminal" className="text-[#858585] hover:text-[#d4d4d4] p-1">
+          <button onClick={onClose} aria-label="Close terminal" className="text-foreground-subtle hover:text-foreground p-1">
             <X size={12} />
           </button>
         </div>
@@ -151,17 +151,17 @@ export function Terminal({ onClose }: TerminalProps) {
 
       {/* Terminal output */}
       <div
-        className="flex-1 overflow-y-auto p-2 font-mono text-[12px] leading-5 cursor-text"
+        className="flex-1 overflow-y-auto p-2 font-mono text-ui-sm leading-5 cursor-text"
         onClick={() => inputRef.current?.focus()}
       >
         {lines.map((line, i) => (
           <div
             key={i}
             className={
-              line.type === 'input' ? 'text-[#d4d4d4]' :
-              line.type === 'agent' ? 'text-[#c8a97e]' :
-              line.type === 'error' ? 'text-[#f44747]' :
-              'text-[#858585]'
+              line.type === 'input' ? 'text-foreground' :
+              line.type === 'agent' ? 'text-brand' :
+              line.type === 'error' ? 'text-destructive' :
+              'text-foreground-subtle'
             }
           >
             {line.content || <br />}
@@ -170,13 +170,13 @@ export function Terminal({ onClose }: TerminalProps) {
 
         {/* Input line */}
         <form onSubmit={handleSubmit} className="flex items-center gap-1 mt-1">
-          <span className="text-[#c8a97e]">$</span>
+          <span className="text-brand">$</span>
           <input
             ref={inputRef}
             type="text"
             value={input}
             onChange={(e) => setInput(e.target.value)}
-            className="flex-1 bg-transparent text-[#d4d4d4] outline-none font-mono text-[12px]"
+            className="flex-1 bg-transparent text-foreground outline-none font-mono text-ui-sm"
             aria-label="Terminal input"
             autoComplete="off"
             spellCheck={false}

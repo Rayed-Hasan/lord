@@ -41,7 +41,7 @@ export function ActivityBar({
   };
 
   return (
-    <div className="flex flex-col items-center w-12 bg-[#141414] border-r border-[#2d2d2d] py-2 shrink-0">
+    <div className="flex flex-col items-center w-12 bg-sidebar border-r border-border py-2 shrink-0">
       {/* Top icons */}
       <div className="flex flex-col gap-1 flex-1">
         {TOP_ITEMS.map(({ id, icon: Icon, label }) => (
@@ -54,8 +54,8 @@ export function ActivityBar({
               flex items-center justify-center w-10 h-10 rounded
               transition-colors duration-100
               ${activePanel === id
-                ? 'text-[#c8a97e] border-l-2 border-[#c8a97e]'
-                : 'text-[#858585] hover:text-[#d4d4d4]'
+                ? 'text-brand border-l-2 border-brand'
+                : 'text-foreground-subtle hover:text-foreground'
               }
             `}
           >
@@ -67,7 +67,7 @@ export function ActivityBar({
         <button
           title="Test Runner"
           aria-label="Test Runner"
-          className="flex items-center justify-center w-10 h-10 rounded text-[#858585] hover:text-[#d4d4d4] transition-colors mt-2"
+          className="flex items-center justify-center w-10 h-10 rounded text-foreground-subtle hover:text-foreground transition-colors mt-2"
         >
           <FlaskConical size={20} strokeWidth={1.5} />
         </button>
@@ -76,7 +76,7 @@ export function ActivityBar({
         <button
           title="Public API Registry"
           aria-label="Public API Registry"
-          className="flex items-center justify-center w-10 h-10 rounded text-[#858585] hover:text-[#d4d4d4] transition-colors"
+          className="flex items-center justify-center w-10 h-10 rounded text-foreground-subtle hover:text-foreground transition-colors"
         >
           <Globe size={20} strokeWidth={1.5} />
         </button>
@@ -92,7 +92,7 @@ export function ActivityBar({
           className={`
             flex items-center justify-center w-10 h-10 rounded
             transition-colors duration-100
-            ${agentOpen ? 'text-[#c8a97e]' : 'text-[#858585] hover:text-[#d4d4d4]'}
+            ${agentOpen ? 'text-brand' : 'text-foreground-subtle hover:text-foreground'}
           `}
         >
           <Bot size={20} strokeWidth={1.5} />
@@ -102,7 +102,7 @@ export function ActivityBar({
         <button
           title="Settings"
           aria-label="Settings"
-          className="flex items-center justify-center w-10 h-10 rounded text-[#858585] hover:text-[#d4d4d4] transition-colors"
+          className="flex items-center justify-center w-10 h-10 rounded text-foreground-subtle hover:text-foreground transition-colors"
         >
           <Settings size={20} strokeWidth={1.5} />
         </button>

@@ -283,22 +283,22 @@ export function AgentSidebar({ onClose }: AgentSidebarProps) {
 
   return (
     <div
-      className="flex flex-col w-80 bg-[#141414] border-l border-[#2d2d2d] shrink-0"
+      className="flex flex-col w-80 bg-sidebar border-l border-border shrink-0"
       style={{ borderTop: `2px solid ${meta.color}` }}
       aria-label="Agent Sidebar"
     >
       {/* Header */}
-      <div className="flex items-center justify-between px-3 h-10 border-b border-[#2d2d2d] shrink-0">
+      <div className="flex items-center justify-between px-3 h-10 border-b border-border shrink-0">
         <div className="flex items-center gap-2">
           <Sparkles size={13} style={{ color: meta.color }} />
-          <span className="text-[11px] font-semibold uppercase tracking-widest text-[#858585]">
+          <span className="text-ui-xs font-semibold uppercase tracking-widest text-foreground-subtle">
             Agents
           </span>
         </div>
         <div className="flex items-center gap-1">
           <button
             title="Settings"
-            className="text-[#858585] hover:text-[#d4d4d4] p-1 transition-colors"
+            className="text-foreground-subtle hover:text-foreground p-1 transition-colors"
             aria-label="Agent settings"
           >
             <Settings size={13} />
@@ -306,7 +306,7 @@ export function AgentSidebar({ onClose }: AgentSidebarProps) {
           <button
             onClick={onClose}
             title="Close sidebar"
-            className="text-[#858585] hover:text-[#d4d4d4] p-1 transition-colors"
+            className="text-foreground-subtle hover:text-foreground p-1 transition-colors"
             aria-label="Close agent sidebar"
           >
             <X size={13} />
@@ -315,7 +315,7 @@ export function AgentSidebar({ onClose }: AgentSidebarProps) {
       </div>
 
       {/* Session tabs */}
-      <div className="flex items-center gap-1 px-2 py-1 border-b border-[#2d2d2d] overflow-x-auto shrink-0">
+      <div className="flex items-center gap-1 px-2 py-1 border-b border-border overflow-x-auto shrink-0">
         {sessions.map((session) => {
           const m = AGENT_META[session.agentType];
           const Icon = m.icon;
@@ -323,10 +323,10 @@ export function AgentSidebar({ onClose }: AgentSidebarProps) {
             <button
               key={session.id}
               onClick={() => setActiveSessionId(session.id)}
-              className={`flex items-center gap-1 px-2 h-6 rounded text-[11px] shrink-0 transition-colors ${
+              className={`flex items-center gap-1 px-2 h-6 rounded text-ui-xs shrink-0 transition-colors ${
                 activeSessionId === session.id
-                  ? 'text-[#d4d4d4] bg-[#2a2d2e]'
-                  : 'text-[#858585] hover:text-[#d4d4d4]'
+                  ? 'text-foreground bg-selected'
+                  : 'text-foreground-subtle hover:text-foreground'
               }`}
               style={activeSessionId === session.id ? { color: m.color } : undefined}
               aria-label={`Switch to ${m.name} session`}
@@ -336,7 +336,7 @@ export function AgentSidebar({ onClose }: AgentSidebarProps) {
               {sessions.length > 1 && (
                 <span
                   onClick={(e) => { e.stopPropagation(); closeSession(session.id); }}
-                  className="ml-0.5 text-[#858585] hover:text-[#f44747] cursor-pointer"
+                  className="ml-0.5 text-foreground-subtle hover:text-destructive cursor-pointer"
                   role="button"
                   aria-label={`Close ${m.name} session`}
                 >
@@ -352,7 +352,7 @@ export function AgentSidebar({ onClose }: AgentSidebarProps) {
           <button
             onClick={() => setShowAgentPicker((v) => !v)}
             title="New agent session"
-            className="flex items-center gap-0.5 text-[#858585] hover:text-[#d4d4d4] px-1 h-6 rounded transition-colors"
+            className="flex items-center gap-0.5 text-foreground-subtle hover:text-foreground px-1 h-6 rounded transition-colors"
             aria-label="New agent session"
             aria-expanded={showAgentPicker}
           >
@@ -361,7 +361,7 @@ export function AgentSidebar({ onClose }: AgentSidebarProps) {
           </button>
 
           {showAgentPicker && (
-            <div className="absolute right-0 top-7 w-44 bg-[#1e1e1e] border border-[#3d3d3d] rounded shadow-lg z-20 py-1">
+            <div className="absolute right-0 top-7 w-44 bg-menu border border-popover-border rounded-lg shadow-md z-20 py-1">
               {(Object.entries(AGENT_META) as [AgentType, typeof AGENT_META[AgentType]][]).map(
                 ([type, m]) => {
                   const Icon = m.icon;
@@ -369,7 +369,7 @@ export function AgentSidebar({ onClose }: AgentSidebarProps) {
                     <button
                       key={type}
                       onClick={() => handleNewSession(type)}
-                      className="flex items-center gap-2 w-full px-3 py-1.5 text-[12px] text-[#d4d4d4] hover:bg-[#2a2d2e] transition-colors"
+                      className="flex items-center gap-2 w-full px-3 py-1.5 text-ui-sm text-foreground hover:bg-surface-hover transition-colors"
                     >
                       <Icon size={13} strokeWidth={1.5} style={{ color: m.color }} />
                       {m.name}
@@ -384,11 +384,11 @@ export function AgentSidebar({ onClose }: AgentSidebarProps) {
 
       {/* Active agent badge */}
       <div
-        className="flex items-center gap-2 px-3 py-2 border-b border-[#2d2d2d] shrink-0"
+        className="flex items-center gap-2 px-3 py-2 border-b border-border shrink-0"
         style={{ backgroundColor: meta.bgColor }}
       >
         <AgentIcon size={14} strokeWidth={1.5} style={{ color: meta.color }} />
-        <span className="text-[12px] font-medium" style={{ color: meta.color }}>
+        <span className="text-ui-sm font-medium" style={{ color: meta.color }}>
           {meta.name} Agent
         </span>
       </div>
@@ -398,7 +398,7 @@ export function AgentSidebar({ onClose }: AgentSidebarProps) {
         {activeSession.messages.length === 0 && !isStreaming && (
           <div className="text-center pt-8">
             <AgentIcon size={28} strokeWidth={1} style={{ color: meta.color }} className="mx-auto mb-3 opacity-40" />
-            <p className="text-[12px] text-[#858585] mb-4">
+            <p className="text-ui-sm text-foreground-subtle mb-4">
               Start a conversation with the {meta.name} Agent
             </p>
             {/* Quick skills */}
@@ -407,7 +407,7 @@ export function AgentSidebar({ onClose }: AgentSidebarProps) {
                 <button
                   key={skill.id}
                   onClick={() => setInput(`/${skill.id} `)}
-                  className="px-2 py-1 text-[10px] rounded border border-[#3d3d3d] text-[#858585] hover:text-[#d4d4d4] hover:border-[#555] transition-colors"
+                  className="px-2 py-1 text-ui-xs rounded-md border border-border-hover text-foreground-subtle hover:text-foreground hover:border-border-hover transition-colors"
                 >
                   /{skill.id}
                 </button>
@@ -419,24 +419,24 @@ export function AgentSidebar({ onClose }: AgentSidebarProps) {
         {activeSession.messages.map((msg) => (
           <div key={msg.id} className={`flex flex-col gap-1 ${msg.role === 'user' ? 'items-end' : 'items-start'}`}>
             <div
-              className={`group relative max-w-[90%] rounded-lg px-3 py-2 text-[13px] leading-relaxed ${
+              className={`group relative max-w-[90%] rounded-lg px-3 py-2 text-ui-base leading-relaxed ${
                 msg.role === 'user'
-                  ? 'bg-[#2a2d2e] text-[#d4d4d4]'
-                  : 'bg-[#1a1a1a] text-[#d4d4d4] border border-[#2d2d2d]'
+                  ? 'bg-secondary text-foreground'
+                  : 'bg-card text-foreground border border-border'
               }`}
             >
               <pre className="whitespace-pre-wrap font-sans break-words">{msg.content}</pre>
               {msg.role === 'assistant' && (
                 <button
                   onClick={() => copyMessage(msg.id, msg.content)}
-                  className="absolute top-2 right-2 text-[#858585] hover:text-[#d4d4d4] opacity-0 group-hover:opacity-100 transition-opacity"
+                  className="absolute top-2 right-2 text-foreground-subtle hover:text-foreground opacity-0 group-hover:opacity-100 transition-opacity"
                   aria-label="Copy response"
                 >
                   {copiedId === msg.id ? <Check size={11} /> : <Copy size={11} />}
                 </button>
               )}
             </div>
-            <span className="text-[10px] text-[#555]">
+            <span className="text-ui-xs text-foreground-subtlest">
               {new Date(msg.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
             </span>
           </div>
@@ -445,7 +445,7 @@ export function AgentSidebar({ onClose }: AgentSidebarProps) {
         {/* Streaming message */}
         {isStreaming && streamingContent && (
           <div className="flex flex-col items-start gap-1">
-            <div className="max-w-[90%] rounded-lg px-3 py-2 text-[13px] leading-relaxed bg-[#1a1a1a] text-[#d4d4d4] border border-[#2d2d2d]">
+            <div className="max-w-[90%] rounded-lg px-3 py-2 text-ui-base leading-relaxed bg-card text-foreground border border-border">
               <pre className="whitespace-pre-wrap font-sans break-words">{streamingContent}</pre>
               <span className="inline-block w-0.5 h-3 bg-current animate-pulse ml-0.5 align-middle" />
             </div>
@@ -453,9 +453,9 @@ export function AgentSidebar({ onClose }: AgentSidebarProps) {
         )}
 
         {isStreaming && !streamingContent && (
-          <div className="flex items-center gap-2 text-[#858585]">
+          <div className="flex items-center gap-2 text-foreground-subtle">
             <Loader2 size={13} className="animate-spin" />
-            <span className="text-[12px]">Thinking…</span>
+            <span className="text-ui-sm">Thinking…</span>
           </div>
         )}
 
@@ -463,10 +463,10 @@ export function AgentSidebar({ onClose }: AgentSidebarProps) {
       </div>
 
       {/* Skills bar */}
-      <div className="px-3 py-1.5 border-t border-[#2d2d2d] shrink-0">
+      <div className="px-3 py-1.5 border-t border-border shrink-0">
         <button
           onClick={() => setShowSkills((v) => !v)}
-          className="flex items-center gap-1 text-[10px] text-[#858585] hover:text-[#d4d4d4] transition-colors"
+          className="flex items-center gap-1 text-ui-xs text-foreground-subtle hover:text-foreground transition-colors"
           aria-expanded={showSkills}
           aria-label="Toggle skills panel"
         >
@@ -488,7 +488,7 @@ export function AgentSidebar({ onClose }: AgentSidebarProps) {
                   setShowSkills(false);
                   inputRef.current?.focus();
                 }}
-                className="px-1.5 py-0.5 text-[10px] rounded border border-[#3d3d3d] text-[#858585] hover:text-[#d4d4d4] hover:border-[#555] transition-colors"
+                className="px-1.5 py-0.5 text-ui-xs rounded-md border border-border-hover text-foreground-subtle hover:text-foreground hover:border-border-hover transition-colors"
               >
                 {skill.name}
               </button>
@@ -498,8 +498,8 @@ export function AgentSidebar({ onClose }: AgentSidebarProps) {
       </div>
 
       {/* Input area */}
-      <div className="px-3 pb-3 pt-2 border-t border-[#2d2d2d] shrink-0">
-        <div className="flex items-end gap-2 bg-[#1e1e1e] border border-[#3d3d3d] rounded-lg px-3 py-2 focus-within:border-[#555] transition-colors">
+      <div className="px-3 pb-3 pt-2 border-t border-border shrink-0">
+        <div className="flex items-end gap-2 bg-input border border-input-border rounded-2xl px-3 py-2 focus-within:border-input-border-hover transition-colors">
           <textarea
             ref={inputRef}
             value={input}
@@ -507,7 +507,7 @@ export function AgentSidebar({ onClose }: AgentSidebarProps) {
             onKeyDown={handleKeyDown}
             placeholder={meta.placeholder}
             rows={1}
-            className="flex-1 bg-transparent text-[13px] text-[#d4d4d4] placeholder-[#555] resize-none outline-none leading-5 max-h-32 overflow-y-auto"
+            className="flex-1 bg-transparent text-ui-base text-foreground placeholder-foreground-subtlest resize-none outline-none leading-5 max-h-32 overflow-y-auto"
             aria-label="Agent message input"
             style={{ scrollbarWidth: 'thin' }}
             onInput={(e) => {
@@ -520,17 +520,17 @@ export function AgentSidebar({ onClose }: AgentSidebarProps) {
             onClick={() => void handleSend()}
             disabled={!input.trim() || isStreaming}
             aria-label="Send message"
-            className="shrink-0 w-7 h-7 rounded flex items-center justify-center transition-colors disabled:opacity-30 disabled:cursor-not-allowed"
-            style={{ backgroundColor: input.trim() && !isStreaming ? meta.color : '#3d3d3d' }}
+            className="shrink-0 w-7 h-7 rounded-md flex items-center justify-center transition-colors bg-secondary disabled:opacity-30 disabled:cursor-not-allowed"
+            style={input.trim() && !isStreaming ? { backgroundColor: meta.color } : undefined}
           >
             {isStreaming ? (
-              <Loader2 size={13} className="animate-spin text-white" />
+              <Loader2 size={13} className="animate-spin text-foreground" />
             ) : (
-              <Send size={13} className="text-[#0d0d0d]" />
+              <Send size={13} style={{ color: PALETTE_INK }} />
             )}
           </button>
         </div>
-        <p className="text-[10px] text-[#444] mt-1 text-center">
+        <p className="text-ui-xs text-foreground-subtlest mt-1 text-center">
           Enter to send · Shift+Enter for newline · /skill to use skills
         </p>
       </div>

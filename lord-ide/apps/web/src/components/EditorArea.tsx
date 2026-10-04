@@ -57,27 +57,27 @@ export function EditorArea() {
   };
 
   return (
-    <div className="flex flex-col flex-1 min-h-0 min-w-0 bg-[#1e1e1e]">
+    <div className="flex flex-col flex-1 min-h-0 min-w-0 bg-panel">
       {/* Tab bar */}
-      <div className="flex items-center bg-[#181818] border-b border-[#2d2d2d] overflow-x-auto shrink-0">
+      <div className="flex items-center bg-background-alt border-b border-border overflow-x-auto shrink-0">
         {tabs.map((tab) => (
           <div
             key={tab.id}
             onClick={() => setActiveTab(tab.id)}
             className={`
-              flex items-center gap-2 px-3 h-9 text-[13px] cursor-pointer shrink-0 border-r border-[#2d2d2d]
+              flex items-center gap-2 px-3 h-9 text-ui-base cursor-pointer shrink-0 border-r border-border
               transition-colors duration-75
               ${activeTab === tab.id
-                ? 'bg-[#1e1e1e] text-[#d4d4d4] border-t border-t-[#c8a97e]'
-                : 'bg-[#181818] text-[#858585] hover:text-[#d4d4d4]'
+                ? 'bg-panel text-foreground border-t border-t-brand'
+                : 'bg-background-alt text-foreground-subtle hover:text-foreground'
               }
             `}
           >
             <span>{tab.label}</span>
-            {tab.dirty && <span className="w-1.5 h-1.5 rounded-full bg-[#c8a97e]" />}
+            {tab.dirty && <span className="w-1.5 h-1.5 rounded-full bg-brand" />}
             <button
               onClick={(e) => { e.stopPropagation(); closeTab(tab.id); }}
-              className="text-[#858585] hover:text-[#d4d4d4] rounded transition-colors"
+              className="text-foreground-subtle hover:text-foreground rounded transition-colors"
               aria-label={`Close ${tab.label}`}
             >
               <X size={12} />
@@ -90,7 +90,7 @@ export function EditorArea() {
       <div className="flex-1 min-h-0">
         {currentTab ? (
           <React.Suspense fallback={
-            <div className="flex items-center justify-center h-full text-[#858585] text-sm">
+            <div className="flex items-center justify-center h-full text-foreground-subtle text-ui-base">
               Loading editor…
             </div>
           }>
@@ -114,7 +114,7 @@ export function EditorArea() {
             />
           </React.Suspense>
         ) : (
-          <div className="flex items-center justify-center h-full text-[#858585] text-sm">
+          <div className="flex items-center justify-center h-full text-foreground-subtle text-ui-base">
             No file open
           </div>
         )}

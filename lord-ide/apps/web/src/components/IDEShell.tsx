@@ -18,10 +18,10 @@ export function IDEShell() {
   >('explorer');
 
   return (
-    <div className="flex flex-col h-screen w-screen overflow-hidden bg-[#0d0d0d] text-[#d4d4d4]">
+    <div className="flex flex-col h-screen w-screen overflow-hidden bg-background text-foreground">
       {/* Top bar / title bar */}
-      <div className="flex items-center h-8 bg-[#1a1a1a] border-b border-[#2d2d2d] px-4 select-none shrink-0">
-        <span className="text-xs font-semibold tracking-widest text-[#c8a97e] uppercase">
+      <div className="flex items-center h-8 bg-header border-b border-border px-4 select-none shrink-0">
+        <span className="text-ui-sm font-semibold tracking-widest text-brand uppercase">
           LORD IDE
         </span>
       </div>
