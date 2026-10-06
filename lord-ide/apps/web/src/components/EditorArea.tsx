@@ -77,7 +77,7 @@ export function EditorArea() {
             {tab.dirty && <span className="w-1.5 h-1.5 rounded-full bg-brand" />}
             <button
               onClick={(e) => { e.stopPropagation(); closeTab(tab.id); }}
-              className="text-foreground-subtle hover:text-foreground rounded transition-colors"
+              className="text-foreground-subtle hover:text-foreground rounded-md transition-colors"
               aria-label={`Close ${tab.label}`}
             >
               <X size={12} />

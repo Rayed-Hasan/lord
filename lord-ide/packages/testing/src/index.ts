@@ -18,6 +18,9 @@ export * from './coverage/index.js';
 export * from './recorder/index.js';
 export * from './dashboard/index.js';
 
+// Phase 10.8 — Smoke Test Suite
+export * from './smoke/index.js';
+
 export interface PlaywrightTestOptions {
   browser?: 'chromium' | 'firefox' | 'webkit';
   headless?: boolean;

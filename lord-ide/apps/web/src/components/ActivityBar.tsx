@@ -51,7 +51,7 @@ export function ActivityBar({
             aria-label={label}
             onClick={() => handleClick(id)}
             className={`
-              flex items-center justify-center w-10 h-10 rounded
+              flex items-center justify-center w-10 h-10 rounded-md
               transition-colors duration-100
               ${activePanel === id
                 ? 'text-brand border-l-2 border-brand'
@@ -67,7 +67,7 @@ export function ActivityBar({
         <button
           title="Test Runner"
           aria-label="Test Runner"
-          className="flex items-center justify-center w-10 h-10 rounded text-foreground-subtle hover:text-foreground transition-colors mt-2"
+          className="flex items-center justify-center w-10 h-10 rounded-md text-foreground-subtle hover:text-foreground transition-colors mt-2"
         >
           <FlaskConical size={20} strokeWidth={1.5} />
         </button>
@@ -76,7 +76,7 @@ export function ActivityBar({
         <button
           title="Public API Registry"
           aria-label="Public API Registry"
-          className="flex items-center justify-center w-10 h-10 rounded text-foreground-subtle hover:text-foreground transition-colors"
+          className="flex items-center justify-center w-10 h-10 rounded-md text-foreground-subtle hover:text-foreground transition-colors"
         >
           <Globe size={20} strokeWidth={1.5} />
         </button>
@@ -90,7 +90,7 @@ export function ActivityBar({
           aria-label="Toggle Agent Sidebar"
           onClick={onToggleAgent}
           className={`
-            flex items-center justify-center w-10 h-10 rounded
+            flex items-center justify-center w-10 h-10 rounded-md
             transition-colors duration-100
             ${agentOpen ? 'text-brand' : 'text-foreground-subtle hover:text-foreground'}
           `}
@@ -102,7 +102,7 @@ export function ActivityBar({
         <button
           title="Settings"
           aria-label="Settings"
-          className="flex items-center justify-center w-10 h-10 rounded text-foreground-subtle hover:text-foreground transition-colors"
+          className="flex items-center justify-center w-10 h-10 rounded-md text-foreground-subtle hover:text-foreground transition-colors"
         >
           <Settings size={20} strokeWidth={1.5} />
         </button>

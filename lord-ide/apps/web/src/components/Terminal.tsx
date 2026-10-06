@@ -132,7 +132,7 @@ export function Terminal({ onClose }: TerminalProps) {
           <span className="text-ui-xs font-semibold uppercase tracking-widest text-foreground-subtle">
             Terminal
           </span>
-          <span className="text-ui-xs text-brand bg-accent px-1.5 py-0.5 rounded">
+          <span className="text-ui-xs text-brand bg-accent px-1.5 py-0.5 rounded-md">
             claw
           </span>
         </div>

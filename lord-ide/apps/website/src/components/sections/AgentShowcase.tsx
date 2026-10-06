@@ -1,96 +1,151 @@
-import React from 'react';
-import { Layers, Code2, FlaskConical, Server, Globe } from 'lucide-react';
+'use client';
+
+import React, { useRef, useState } from 'react';
+import { Sparkles } from 'lucide-react';
+import { gsap } from 'gsap';
+import { useGSAP } from '@gsap/react';
+import { ScrollTrigger } from 'gsap/ScrollTrigger';
+
+if (typeof window !== 'undefined') {
+  gsap.registerPlugin(ScrollTrigger);
+}
 
 const AGENTS = [
   {
-    type: 'Code',
-    icon: Code2,
-    color: '#7fb0d4',
-    tagline: 'Write. Refactor. Debug.',
-    description: 'Produces complete, working code in any language. Follows your project style, explains what it changed, and flags security issues it spots along the way.',
-    example: '> Refactor the auth module to use JWT refresh tokens\n\n✓ Updated src/auth/jwt.ts\n✓ Updated src/middleware/auth.ts\n  Added refresh token rotation\n  Preserved all existing behavior',
-  },
-  {
-    type: 'Architect',
-    icon: Layers,
+    name: 'Agent Rayed',
+    badge: '👑 Supreme Leader & Grand Orchestrator',
     color: '#c8a97e',
-    tagline: 'Design. Plan. Scaffold.',
-    description: 'Turns a feature description into a full technical spec with data models, API signatures, and an ordered implementation checklist.',
-    example: '> Design a real-time notification system\n\n## Architecture\nWebSocket server + Redis pub/sub\n\n## Implementation Plan\n1. Add ws dependency\n2. Create NotificationService\n3. Wire to Redis channels\n4. Update client SDK',
+    role: 'Decomposes complex requests into executable multi-agent DAGs and validates quality gates.',
+    sample: `> Orchestrating multi-tier refactor across 4 services\n\n✓ Generated execution DAG (Arthur)\n✓ Fast-applied AST diffs in 12ms (Hans)\n✓ 100% test matrix validated with self-healing selectors (Hachi)\n✓ Zero-trust security approved without regressions (Yor)`,
+    specs: ['Compiler & AST Master', 'Distributed Systems Consensus', 'Quality Gate Veto Authority'],
   },
   {
-    type: 'Test',
-    icon: FlaskConical,
+    name: 'Hans',
+    badge: '🟢 Code Crafter & Fast Apply',
     color: '#4ec994',
-    tagline: 'Generate. Run. Pass.',
-    description: 'Writes Playwright e2e tests and Testcontainer integration tests from natural language. Includes edge cases and error paths, not just the happy path.',
-    example: "> Write Playwright tests for the checkout flow\n\n✓ Generated checkout.spec.ts\n  - adds item to cart\n  - applies discount code\n  - completes payment\n  - handles failed payment",
+    role: 'AST-aware semantic refactoring with sub-500ms patch applications and zero conflicts.',
+    sample: `> Refactor auth module to token rotation\n\n✓ Analyzed AST in 14ms\n✓ Replaced vulnerable patterns with immutable context\n✓ Patch applied cleanly with 0 diff conflicts`,
+    specs: ['Sub-500ms Patch Engine', 'IntelliJ Semantic Logic', 'Zero Merge Conflicts'],
   },
   {
-    type: 'DevOps',
-    icon: Server,
+    name: 'Yor',
+    badge: '🟠 Security, Zero-Trust & Profiling',
     color: '#f97316',
-    tagline: 'Ship. Scale. Monitor.',
-    description: 'Writes Dockerfiles, GitHub Actions, Kubernetes manifests, and Terraform configs. Flags security issues like exposed secrets and overly permissive IAM.',
-    example: '> Create a GitHub Actions pipeline for this Node.js app\n\n✓ Generated .github/workflows/ci.yml\n  - Node 20, pnpm cache\n  - Lint, test, build\n  - Docker build & push\n  - Deploy to Railway',
+    role: 'Enforces bash-readonly sandboxing, denies destructive commands, and profiles process bottlenecks.',
+    sample: `> Security audit on incoming pull request\n\n✓ Sandbox policy: Checked against command deny lists\n✓ Memory & CPU budgets: Within limits (<250MB, <10% CPU)\n✓ Verdict: Safe for production deployment`,
+    specs: ['bash-readonly Policy Engine', 'IntelliJ / NetBeans Profiler', 'Catastrophic Command Blocker'],
   },
   {
-    type: 'Research',
-    icon: Globe,
-    color: '#a78bfa',
-    tagline: 'Search. Synthesize. Cite.',
-    description: 'Searches the web for current docs, finds the right public API, and compares libraries. Always cites sources and flags potentially outdated information.',
-    example: '> What\'s the best TypeScript ORM in 2025?\n\n## Drizzle ORM (recommended)\n⭐ Lightweight, type-safe, fast\nhttps://orm.drizzle.team\n\n## Prisma\nMore features, larger bundle\nhttps://prisma.io',
+    name: 'Hachi',
+    badge: '🟡 Test Fortress & Playwright',
+    color: '#eab308',
+    role: 'Playwright browser automation and Testcontainers integration with auto-healing selectors.',
+    sample: `> Run e2e suite against checkout flow\n\n✓ Spun up ephemeral Postgres 16 container\n✓ Executed 14 Playwright specs across Chromium & WebKit\n✓ Self-healing resolved 1 changed DOM selector`,
+    specs: ['Ephemeral Testcontainers', 'Auto-Healing Selectors', 'Visual Trace Viewer'],
+  },
+  {
+    name: 'Leon',
+    badge: '🔴 DevOps & Cloud Commander',
+    color: '#ef4444',
+    role: 'Designs CI/CD pipelines, optimizes Docker builds, and manages production deployments.',
+    sample: `> Generate GitHub Actions release pipeline\n\n✓ Configured multi-platform matrix (Win, macOS, Linux)\n✓ Added SEA binary packaging & Authenticode signing\n✓ Artifact cache enabled with zero-downtime gates`,
+    specs: ['Automated Release Pipelines', 'Multi-Arch Container Builds', 'Platform Code Signing'],
   },
 ];
 
 export function AgentShowcase() {
+  const [selectedAgent, setSelectedAgent] = useState(0);
+  const containerRef = useRef<HTMLDivElement>(null);
+
+  useGSAP(
+    () => {
+      gsap.from('.agent-panel', {
+        y: 40,
+        opacity: 0,
+        duration: 0.9,
+        ease: 'power3.out',
+        scrollTrigger: {
+          trigger: containerRef.current,
+          start: 'top 75%',
+        },
+      });
+    },
+    { scope: containerRef }
+  );
+
+  const active = AGENTS[selectedAgent]!;
+
   return (
-    <section id="agents" className="py-24 px-6 bg-[#050505]">
-      <div className="max-w-7xl mx-auto">
-        <div className="text-center mb-16">
-          <h2 className="text-4xl font-bold mb-4">
-            Five agents. <span className="text-gradient">One sidebar.</span>
+    <section ref={containerRef} id="agents" className="py-32 md:py-48 px-6 bg-[#09090b] relative">
+      <div className="max-w-6xl mx-auto">
+        <div className="text-center mb-20">
+          <h2 className="text-3xl sm:text-5xl font-extrabold tracking-tight mb-5 text-white">
+            The Named Agent Collective.{' '}
+            <span className="text-gradient">Led by Rayed.</span>
           </h2>
-          <p className="text-[#858585] text-lg max-w-xl mx-auto">
-            Each agent is purpose-built with a system prompt tuned for its domain. Switch between them mid-session. Run them in parallel.
+          <p className="text-[#888] text-base sm:text-lg max-w-2xl mx-auto leading-relaxed">
+            Not generic chat bots. Highly trained, role-specialized agents executing under unified executive command.
           </p>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6">
-          {AGENTS.map(({ type, icon: Icon, color, tagline, description, example }) => (
-            <div
-              key={type}
-              className="rounded-xl border border-[#1a1a1a] bg-[#0d0d0d] overflow-hidden hover:border-[#2a2a2a] transition-colors"
-            >
-              {/* Card header */}
-              <div
-                className="flex items-center gap-3 px-5 py-4 border-b border-[#1a1a1a]"
-                style={{ background: `linear-gradient(90deg, ${color}10 0%, transparent 100%)` }}
+        {/* Agent switcher tabs & details card */}
+        <div className="agent-panel rounded-2xl border border-[#22222a] bg-[#0f0f13] overflow-hidden shadow-2xl">
+          {/* Tab Selector */}
+          <div className="flex border-b border-[#1c1c24] bg-[#14141a] overflow-x-auto scrollbar-none">
+            {AGENTS.map((agent, i) => (
+              <button
+                key={agent.name}
+                type="button"
+                onClick={() => setSelectedAgent(i)}
+                className={`px-6 py-4 text-xs sm:text-sm font-medium border-b-2 whitespace-nowrap transition-all flex items-center gap-2 ${
+                  selectedAgent === i
+                    ? 'border-[#c8a97e] text-white bg-[#1a1a22]'
+                    : 'border-transparent text-[#777] hover:text-[#ccc]'
+                }`}
               >
-                <div
-                  className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0"
-                  style={{ background: `${color}20` }}
-                >
-                  <Icon size={16} style={{ color }} strokeWidth={1.5} />
-                </div>
-                <div>
-                  <div className="text-[13px] font-semibold text-[#d4d4d4]">{type} Agent</div>
-                  <div className="text-[11px]" style={{ color }}>{tagline}</div>
-                </div>
-              </div>
+                <span>{agent.name}</span>
+                {selectedAgent === i && <Sparkles size={13} className="text-[#c8a97e]" />}
+              </button>
+            ))}
+          </div>
 
-              {/* Description */}
-              <div className="px-5 py-4">
-                <p className="text-[13px] text-[#666] leading-relaxed mb-4">{description}</p>
+          {/* Details Body */}
+          <div className="p-8 lg:p-12 grid lg:grid-cols-12 gap-10 items-center">
+            {/* Left spec info */}
+            <div className="lg:col-span-6 space-y-6">
+              <div className="inline-block px-3 py-1 rounded-md text-xs font-mono font-medium" style={{ backgroundColor: `${active.color}15`, color: active.color }}>
+                {active.badge}
               </div>
+              <h3 className="text-2xl sm:text-3xl font-bold text-white tracking-tight">
+                {active.name}
+              </h3>
+              <p className="text-sm sm:text-base text-[#999] leading-relaxed">
+                {active.role}
+              </p>
 
-              {/* Example output */}
-              <div className="mx-5 mb-5 rounded-lg bg-[#080808] border border-[#1a1a1a] p-3">
-                <pre className="text-[11px] font-mono text-[#888] leading-5 whitespace-pre-wrap">{example}</pre>
+              <div className="space-y-2.5 pt-2">
+                {active.specs.map((spec, j) => (
+                  <div key={j} className="flex items-center gap-3 text-xs sm:text-sm text-[#ccc] font-mono">
+                    <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: active.color }} />
+                    {spec}
+                  </div>
+                ))}
               </div>
             </div>
-          ))}
+
+            {/* Right terminal execution preview */}
+            <div className="lg:col-span-6">
+              <div className="rounded-xl border border-[#23232c] bg-[#070709] p-5 font-mono text-xs shadow-inner">
+                <div className="flex items-center justify-between pb-3 mb-4 border-b border-[#1c1c24] text-[11px] text-[#555]">
+                  <span>active_agent_telemetry.log</span>
+                  <span className="text-[#4ec994]">STREAMING</span>
+                </div>
+                <pre className="text-[#aaa] leading-relaxed whitespace-pre-wrap font-mono">
+                  {active.sample}
+                </pre>
+              </div>
+            </div>
+          </div>
         </div>
       </div>
     </section>

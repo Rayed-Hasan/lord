@@ -8,6 +8,7 @@ import {
   X, Plus, ChevronDown, Send, Loader2, Sparkles, Layers,
   Code2, FlaskConical, Server, Globe, Zap, Settings, Copy, Check
 } from 'lucide-react';
+import { AGENT_PALETTE, PALETTE_INK } from '@lord/ui';
 
 // ─── Types (inline for the web app layer) ─────────────────────────────────────
 
@@ -28,6 +29,10 @@ interface AgentSession {
   messages: Message[];
 }
 
+// Agent identity colors come from the fixed nine-color palette in @lord/ui —
+// never raw hex here, and never theme tokens (identity must not shift with the theme).
+const agentTint = (color: string): string => `${color}14`; // ~8% alpha fill
+
 const AGENT_META: Record<AgentType, {
   name: string;
   color: string;
@@ -37,36 +42,36 @@ const AGENT_META: Record<AgentType, {
 }> = {
   architect: {
     name: 'Architect',
-    color: '#c8a97e',
-    bgColor: 'rgba(200,169,126,0.08)',
+    color: AGENT_PALETTE[0],
+    bgColor: agentTint(AGENT_PALETTE[0]),
     icon: Layers,
     placeholder: 'Describe a system to design, or ask for a technical plan…',
   },
   code: {
     name: 'Code',
-    color: '#7fb0d4',
-    bgColor: 'rgba(127,176,212,0.08)',
+    color: AGENT_PALETTE[1],
+    bgColor: agentTint(AGENT_PALETTE[1]),
     icon: Code2,
     placeholder: 'Write, explain, refactor, or debug code…',
   },
   test: {
     name: 'Test',
-    color: '#4ec994',
-    bgColor: 'rgba(78,201,148,0.08)',
+    color: AGENT_PALETTE[2],
+    bgColor: agentTint(AGENT_PALETTE[2]),
     icon: FlaskConical,
     placeholder: 'Generate tests, Playwright flows, or Testcontainer configs…',
   },
   devops: {
     name: 'DevOps',
-    color: '#f97316',
-    bgColor: 'rgba(249,115,22,0.08)',
+    color: AGENT_PALETTE[4],
+    bgColor: agentTint(AGENT_PALETTE[4]),
     icon: Server,
     placeholder: 'Ask about Docker, CI/CD, Kubernetes, or cloud infra…',
   },
   research: {
     name: 'Research',
-    color: '#a78bfa',
-    bgColor: 'rgba(167,139,250,0.08)',
+    color: AGENT_PALETTE[3],
+    bgColor: agentTint(AGENT_PALETTE[3]),
     icon: Globe,
     placeholder: 'Search docs, find APIs, compare libraries…',
   },
@@ -323,7 +328,7 @@ export function AgentSidebar({ onClose }: AgentSidebarProps) {
             <button
               key={session.id}
               onClick={() => setActiveSessionId(session.id)}
-              className={`flex items-center gap-1 px-2 h-6 rounded text-ui-xs shrink-0 transition-colors ${
+              className={`flex items-center gap-1 px-2 h-6 rounded-md text-ui-xs shrink-0 transition-colors ${
                 activeSessionId === session.id
                   ? 'text-foreground bg-selected'
                   : 'text-foreground-subtle hover:text-foreground'
@@ -352,7 +357,7 @@ export function AgentSidebar({ onClose }: AgentSidebarProps) {
           <button
             onClick={() => setShowAgentPicker((v) => !v)}
             title="New agent session"
-            className="flex items-center gap-0.5 text-foreground-subtle hover:text-foreground px-1 h-6 rounded transition-colors"
+            className="flex items-center gap-0.5 text-foreground-subtle hover:text-foreground px-1 h-6 rounded-md transition-colors"
             aria-label="New agent session"
             aria-expanded={showAgentPicker}
           >

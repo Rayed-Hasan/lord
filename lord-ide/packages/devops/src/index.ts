@@ -5,3 +5,6 @@
 export * from './docker/index.js';
 export * from './pipeline/index.js';
 export * from './devcontainer/index.js';
+
+// Phase 9.1 — Integrated CPU/Memory profiler
+export * from './profiler/index.js';

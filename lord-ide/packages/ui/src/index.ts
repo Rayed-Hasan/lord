@@ -31,3 +31,6 @@ export * from './git/index.js';
 
 // Phase 7 — Plugin Marketplace
 export * from './plugin-store/index.js';
+
+// Phase 10.4 — Onboarding Wizard
+export * from './onboarding/index.js';

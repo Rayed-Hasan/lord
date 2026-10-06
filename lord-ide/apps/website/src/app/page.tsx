@@ -6,6 +6,7 @@ import { MCPSection } from '../components/sections/MCPSection';
 import { TestingSection } from '../components/sections/TestingSection';
 import { DownloadSection } from '../components/sections/DownloadSection';
 import { ComparisonTable } from '../components/sections/ComparisonTable';
+import { InteractiveAgentDemo } from '../components/sections/InteractiveAgentDemo';
 import { Footer } from '../components/Footer';
 
 export default function HomePage() {
@@ -15,6 +16,7 @@ export default function HomePage() {
       <Hero />
       <Features />
       <AgentShowcase />
+      <InteractiveAgentDemo />
       <MCPSection />
       <TestingSection />
       <ComparisonTable />

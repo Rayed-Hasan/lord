@@ -23,15 +23,17 @@ export function Navbar() {
 
   return (
     <header
-      className={`fixed top-0 left-0 right-0 z-50 transition-all duration-300 ${
-        scrolled ? 'bg-[#0a0a0a]/90 backdrop-blur-md border-b border-[#1f1f1f]' : 'bg-transparent'
-      }`}
+      className={`fixed top-4 left-0 right-0 z-50 transition-all duration-300 px-4`}
     >
-      <nav className="max-w-7xl mx-auto px-6 h-16 flex items-center justify-between" aria-label="Main navigation">
+      <nav className={`max-w-5xl mx-auto px-6 h-14 rounded-full flex items-center justify-between border transition-all duration-300 ${
+        scrolled
+          ? 'bg-[#0f0f11]/85 backdrop-blur-xl border-[#2a2a2e] shadow-2xl shadow-black/80'
+          : 'bg-[#121215]/60 backdrop-blur-md border-[#222226]'
+      }`} aria-label="Main navigation">
         {/* Logo */}
         <a href="#" className="flex items-center gap-2 group" aria-label="LORD IDE home">
-          <span className="text-xl font-bold tracking-widest text-gradient">LORD</span>
-          <span className="text-[11px] text-[#6b6b6b] uppercase tracking-wider font-medium hidden sm:block">IDE</span>
+          <span className="text-lg font-bold tracking-widest text-gradient">LORD</span>
+          <span className="text-[10px] text-[#6b6b6b] uppercase tracking-wider font-mono">IDE</span>
         </a>
 
         {/* Desktop links */}

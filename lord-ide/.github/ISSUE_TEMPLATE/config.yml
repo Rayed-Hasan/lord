@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Discord Community
+    url: https://discord.gg/lordide
+    about: Join the community to chat with the team and fellow developers.
+  - name: GitHub Discussions
+    url: https://github.com/lordide/lord-ide/discussions
+    about: Ask questions, share ideas, and participate in RFC discussions.

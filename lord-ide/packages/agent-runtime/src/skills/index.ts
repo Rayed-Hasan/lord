@@ -127,6 +127,34 @@ For each finding, rate it by severity (Critical/High/Medium/Low) and provide the
     version: '1.0.0',
   },
   {
+    id: 'security-scan',
+    name: 'Security Scan',
+    description: 'Yor agent security scan: audits codebase for vulnerabilities, leaks, and insecure configs.',
+    prompt: `Act as Yor (Security & Zero-Trust Agent). Perform an in-depth security scan of the codebase. Check for:
+- Injection vulnerabilities (SQL, command, OS injection)
+- Secrets, API keys, tokens, or private credentials in code or configs
+- Insecure permissions, loose file write policies, unsafe deserialization
+- Vulnerable package dependencies or missing security headers
+- Authentication, authorization bypasses, and CSRF/XSS vectors
+
+Output findings with severity levels (Critical/High/Medium/Low), proof-of-concept explanation, and precise code fixes.`,
+    tags: ['security', 'scan', 'audit', 'yor'],
+    version: '1.0.0',
+  },
+  {
+    id: 'perf-audit',
+    name: 'Performance Audit',
+    description: 'Yor agent performance audit: profile execution bottlenecks, memory leaks, and CPU hotspots.',
+    prompt: `Act as Yor (Performance Audit Agent). Conduct a rigorous performance audit of the provided code or subsystem:
+- CPU hotspots, synchronous blocking in async code, tight event loops
+- Memory leaks, retained event listeners, unclosed streams or sockets
+- Inefficient algorithmic complexity (O(n^2)+ lookups, excessive copies)
+- Excessive re-renders, layout thrashing, large bundle bloat
+- Recommended benchmark budgets and specific optimization diffs`,
+    tags: ['performance', 'perf-audit', 'profiler', 'yor'],
+    version: '1.0.0',
+  },
+  {
     id: 'document',
     name: 'Document',
     description: 'Generate comprehensive documentation for code, APIs, or modules.',

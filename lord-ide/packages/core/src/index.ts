@@ -30,3 +30,13 @@ export * from './repl/index.js';
 export * from './terminal/index.js';
 export * from './build/index.js';
 export * from './remote/index.js';
+
+// Phase 9 — Performance & Security Fortress
+export * from './telemetry/index.js';
+export * from './permission/index.js';
+export * from './architecture/index.js';
+export * from './indexer/index.js';
+export * from './diagnostics/index.js';
+
+// Phase 10 — Auto-update
+export * from './updater/index.js';

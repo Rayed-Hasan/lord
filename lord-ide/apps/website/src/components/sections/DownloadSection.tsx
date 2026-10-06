@@ -41,10 +41,13 @@ export function DownloadSection() {
             Download LORD IDE.{' '}
             <span className="text-gradient">It's free.</span>
           </h2>
-          <p className="text-[#858585] text-lg max-w-lg mx-auto">
+          <p className="text-[#858585] text-lg max-w-lg mx-auto mb-4">
             Available for Windows, macOS, and Linux. No account required. No subscription.
             Free built-in agents included.
           </p>
+          <div className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#141e2b] border border-[#234267] text-[#7fb0d4] text-xs font-mono">
+            <Monitor size={14} /> Auto-detected platform: Windows x64 (Recommended installer highlighted)
+          </div>
         </div>
 
         <div className="grid md:grid-cols-3 gap-6 mb-12">

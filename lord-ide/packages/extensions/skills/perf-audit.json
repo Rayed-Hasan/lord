@@ -1,0 +1,8 @@
+{
+  "id": "perf-audit",
+  "name": "Performance Audit",
+  "description": "Yor agent performance audit: profile execution bottlenecks, memory leaks, and CPU hotspots.",
+  "prompt": "Act as Yor (Performance Audit Agent). Conduct a rigorous performance audit of the provided code or subsystem: CPU hotspots, memory leaks, event listener retention, and algorithmic complexity.",
+  "tags": ["performance", "perf-audit", "profiler", "yor"],
+  "version": "1.0.0"
+}

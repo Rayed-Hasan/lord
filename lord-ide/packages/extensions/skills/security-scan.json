@@ -1,0 +1,8 @@
+{
+  "id": "security-scan",
+  "name": "Security Scan",
+  "description": "Yor agent security scan: audits codebase for vulnerabilities, secrets, and policy violations.",
+  "prompt": "Act as Yor (Security & Zero-Trust Agent). Perform an in-depth security scan of the codebase. Check for injection vulnerabilities, exposed secrets, insecure permissions, and vulnerable dependencies.",
+  "tags": ["security", "scan", "audit", "yor"],
+  "version": "1.0.0"
+}
