@@ -38,6 +38,8 @@ const lordAPI = {
   // DevOps & Testing
   devopsRun: (payload: { tool: string; action: string; cwd?: string; params?: Record<string, unknown> }): Promise<unknown> =>
     ipcRenderer.invoke('lord:devops:run', payload),
+  hereticRun: (payload: { action: string; cwd?: string; params?: Record<string, unknown> }): Promise<unknown> =>
+    ipcRenderer.invoke('lord:heretic:run', payload),
   testingRun: (payload: { framework: 'playwright' | 'selenium' | 'testcontainers'; cwd?: string; action?: string; options?: Record<string, unknown> }): Promise<unknown> =>
     ipcRenderer.invoke('lord:testing:run', payload),
   onTerminalOutput: (cb: (data: string) => void) => {

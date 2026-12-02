@@ -29,6 +29,7 @@ export * from './workflow/compiler.js';
 export * from './workflow/bus.js';
 export * from './workflow/plan-mode.js';
 export * from './context/compactor.js';
+export * from './heretic/index.js';
 
 export interface AgentPromptOptions {
   workspaceRoot?: string;

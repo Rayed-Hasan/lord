@@ -5,7 +5,11 @@
 import { app, BrowserWindow, ipcMain, shell, Menu } from 'electron';
 import { join, resolve } from 'path';
 import { autoUpdater } from 'electron-updater';
-import { AgentRuntime } from '@lord/agent-runtime';
+import {
+  AgentRuntime,
+  executeHereticAction,
+  type HereticActionRequest,
+} from '@lord/agent-runtime';
 import { executeDevOpsAction, type DevOpsActionRequest } from '@lord/devops';
 import {
   PlaywrightRunner,
@@ -272,6 +276,20 @@ const desktopExecutor = {
 
 ipcMain.handle('lord:devops:run', async (_e, payload: DevOpsActionRequest) => {
   return executeDevOpsAction(desktopExecutor, payload);
+});
+
+ipcMain.handle('lord:heretic:run', async (_e, payload: HereticActionRequest) => {
+  return executeHereticAction(
+    {
+      exec: (command, args, options) =>
+        runCommand(command, args, {
+          ...(options?.cwd ? { cwd: options.cwd } : {}),
+          ...(options?.env ? { env: options.env } : {}),
+          timeoutMs: 600_000,
+        }),
+    },
+    payload,
+  );
 });
 
 ipcMain.handle(
