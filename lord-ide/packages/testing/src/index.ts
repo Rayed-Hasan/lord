@@ -21,6 +21,9 @@ export * from './dashboard/index.js';
 // Phase 10.8 — Smoke Test Suite
 export * from './smoke/index.js';
 
+// Selenium WebDriver & Grid integration
+export * from './selenium/index.js';
+
 export interface PlaywrightTestOptions {
   browser?: 'chromium' | 'firefox' | 'webkit';
   headless?: boolean;

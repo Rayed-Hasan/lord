@@ -13,8 +13,10 @@
   "dependencies": {
     "@lord/agent-runtime": "workspace:*",
     "@lord/core": "workspace:*",
+    "@lord/devops": "workspace:*",
     "@lord/mcp-hub": "workspace:*",
     "@lord/public-apis": "workspace:*",
+    "@lord/testing": "workspace:*",
     "@lord/ui": "workspace:*",
     "@monaco-editor/react": "^4.7.0",
     "lucide-react": "^0.468.0",

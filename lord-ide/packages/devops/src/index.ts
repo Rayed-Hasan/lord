@@ -8,3 +8,12 @@ export * from './devcontainer/index.js';
 
 // Phase 9.1 — Integrated CPU/Memory profiler
 export * from './profiler/index.js';
+
+// Native DevOps Tool Integrations
+export * from './terraform/index.js';
+export * from './ansible/index.js';
+export * from './prometheus/index.js';
+export * from './argocd/index.js';
+export * from './jenkins/index.js';
+export * from './circleci/index.js';
+export * from './dispatcher.js';

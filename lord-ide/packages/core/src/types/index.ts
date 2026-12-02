@@ -133,7 +133,7 @@ export interface FileEdit {
 
 /** Test run result */
 export interface TestRunResult {
-  framework: 'playwright' | 'testcontainers' | 'vitest' | 'jest' | 'mocha';
+  framework: 'playwright' | 'selenium' | 'testcontainers' | 'vitest' | 'jest' | 'mocha';
   passed: number;
   failed: number;
   skipped: number;

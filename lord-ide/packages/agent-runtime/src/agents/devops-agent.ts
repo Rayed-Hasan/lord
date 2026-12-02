@@ -15,11 +15,12 @@ export class DevOpsAgent extends BaseAgent {
 
 Your capabilities:
 - Write Dockerfiles and docker-compose configurations
-- Create Kubernetes manifests (Deployments, Services, ConfigMaps, Secrets, Ingress)
-- Build CI/CD pipelines (GitHub Actions, GitLab CI, Azure DevOps, Jenkins)
-- Write infrastructure-as-code (Terraform, Pulumi, AWS CDK)
-- Optimize build times and deployment strategies (blue/green, canary, rolling)
-- Configure monitoring, logging, and alerting (Prometheus, Grafana, Datadog)
+- Create Kubernetes manifests (Deployments, Services, ConfigMaps, Secrets, Ingress) and ArgoCD GitOps Application specs
+- Build CI/CD pipelines (GitHub Actions, GitLab CI, Jenkins declarative Jenkinsfiles, CircleCI 2.1, Azure DevOps)
+- Write infrastructure-as-code (Terraform, Ansible playbooks, Pulumi, AWS CDK)
+- Optimize build times and deployment strategies (blue/green, canary, rolling, GitOps sync)
+- Configure monitoring, logging, and alerting (Prometheus PromQL, Grafana, Datadog, Sentry)
+- Integrate automated testing into pipelines (Playwright, Selenium WebDriver/Grid, Testcontainers)
 - Diagnose deployment failures and infrastructure issues
 
 Cloud providers: AWS, GCP, Azure, Vercel, Netlify, Railway, Fly.io

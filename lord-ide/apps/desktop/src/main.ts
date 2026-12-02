@@ -6,7 +6,14 @@ import { app, BrowserWindow, ipcMain, shell, Menu } from 'electron';
 import { join, resolve } from 'path';
 import { autoUpdater } from 'electron-updater';
 import { AgentRuntime } from '@lord/agent-runtime';
-import { runCommand } from '@lord/testing';
+import { executeDevOpsAction, type DevOpsActionRequest } from '@lord/devops';
+import {
+  PlaywrightRunner,
+  runCommand,
+  runSeleniumSuite,
+  SeleniumGridClient,
+  TestcontainersRunner,
+} from '@lord/testing';
 import { homedir } from 'os';
 
 const isDev = process.env.NODE_ENV === 'development';
@@ -255,3 +262,46 @@ ipcMain.handle('lord:terminal:claw-path', () => {
   if (isDev) return resolve(process.cwd(), '../..', 'claw-bin', bin);
   return join(process.resourcesPath, 'bin', bin);
 });
+
+// ─── DevOps & Testing IPC ─────────────────────────────────────────────────────
+
+const desktopExecutor = {
+  exec: (command: string, args: string[], options?: { cwd?: string }) =>
+    runCommand(command, args, { ...(options?.cwd ? { cwd: options.cwd } : {}), timeoutMs: 300_000 }),
+};
+
+ipcMain.handle('lord:devops:run', async (_e, payload: DevOpsActionRequest) => {
+  return executeDevOpsAction(desktopExecutor, payload);
+});
+
+ipcMain.handle(
+  'lord:testing:run',
+  async (
+    _e,
+    payload: {
+      framework: 'playwright' | 'selenium' | 'testcontainers';
+      cwd?: string;
+      action?: string;
+      options?: Record<string, unknown>;
+    },
+  ) => {
+    const cwd = payload.cwd ? resolve(payload.cwd) : homedir();
+    const opts = payload.options ?? {};
+    if (payload.framework === 'selenium') {
+      if (payload.action === 'gridStatus') {
+        const client = new SeleniumGridClient(opts['gridUrl'] as string | undefined);
+        return client.getStatus();
+      }
+      return runSeleniumSuite(cwd, opts);
+    }
+    if (payload.framework === 'playwright') {
+      const target = (opts['target'] as string | undefined) ?? cwd;
+      return new PlaywrightRunner().runTest(target, opts);
+    }
+    if (payload.framework === 'testcontainers') {
+      const target = (opts['target'] as string | undefined) ?? cwd;
+      return new TestcontainersRunner().runNodeContainerTest(target, { cwd, ...opts });
+    }
+    throw new Error(`Unsupported testing framework: ${String(payload.framework)}`);
+  },
+);

@@ -18,6 +18,7 @@
   "dependencies": {
     "@lord/agent-runtime": "workspace:*",
     "@lord/core": "workspace:*",
+    "@lord/devops": "workspace:*",
     "@lord/mcp-hub": "workspace:*",
     "@lord/public-apis": "workspace:*",
     "@lord/testing": "workspace:*",

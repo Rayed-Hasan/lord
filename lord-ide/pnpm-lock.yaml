@@ -53,6 +53,9 @@ importers:
       '@lord/core':
         specifier: workspace:*
         version: link:../../packages/core
+      '@lord/devops':
+        specifier: workspace:*
+        version: link:../../packages/devops
       '@lord/mcp-hub':
         specifier: workspace:*
         version: link:../../packages/mcp-hub
@@ -93,12 +96,18 @@ importers:
       '@lord/core':
         specifier: workspace:*
         version: link:../../packages/core
+      '@lord/devops':
+        specifier: workspace:*
+        version: link:../../packages/devops
       '@lord/mcp-hub':
         specifier: workspace:*
         version: link:../../packages/mcp-hub
       '@lord/public-apis':
         specifier: workspace:*
         version: link:../../packages/public-apis
+      '@lord/testing':
+        specifier: workspace:*
+        version: link:../../packages/testing
       '@lord/ui':
         specifier: workspace:*
         version: link:../../packages/ui

@@ -34,6 +34,12 @@ const lordAPI = {
   terminalRun: (payload: { command: string; args?: string[]; cwd?: string; timeoutMs?: number }): Promise<unknown> =>
     ipcRenderer.invoke('lord:terminal:run', payload),
   terminalClawPath: (): Promise<string> => ipcRenderer.invoke('lord:terminal:claw-path'),
+
+  // DevOps & Testing
+  devopsRun: (payload: { tool: string; action: string; cwd?: string; params?: Record<string, unknown> }): Promise<unknown> =>
+    ipcRenderer.invoke('lord:devops:run', payload),
+  testingRun: (payload: { framework: 'playwright' | 'selenium' | 'testcontainers'; cwd?: string; action?: string; options?: Record<string, unknown> }): Promise<unknown> =>
+    ipcRenderer.invoke('lord:testing:run', payload),
   onTerminalOutput: (cb: (data: string) => void) => {
     const listener = (_e: unknown, data: string) => cb(data);
     ipcRenderer.on('lord:terminal:output', listener);
