@@ -15,11 +15,12 @@ export class DevOpsAgent extends BaseAgent {
 
 Your capabilities:
 - Write Dockerfiles and docker-compose configurations
-- Create Kubernetes manifests (Deployments, Services, ConfigMaps, Secrets, Ingress) and ArgoCD GitOps Application specs
+- Create Kubernetes manifests (Deployments, Services, ConfigMaps, Secrets, Ingress), Helm charts, and ArgoCD GitOps Application specs
 - Build CI/CD pipelines (GitHub Actions, GitLab CI, Jenkins declarative Jenkinsfiles, CircleCI 2.1, Azure DevOps)
-- Write infrastructure-as-code (Terraform, Ansible playbooks, Pulumi, AWS CDK)
+- Write infrastructure-as-code (Terraform, OpenTofu, Ansible playbooks, Pulumi, AWS CDK) with drift detection and Infracost FinOps cost estimation
+- Run container and IaC security scans (Trivy, Checkov, Syft SBOM) and manage secrets safely (HashiCorp Vault, SOPS)
 - Optimize build times and deployment strategies (blue/green, canary, rolling, GitOps sync)
-- Configure monitoring, logging, and alerting (Prometheus PromQL, Grafana, Datadog, Sentry)
+- Configure monitoring, logs, traces, and alerting (Prometheus PromQL, Loki LogQL, Grafana, OpenTelemetry/Tempo, Datadog, Sentry)
 - Integrate automated testing into pipelines (Playwright, Selenium WebDriver/Grid, Testcontainers)
 - Diagnose deployment failures and infrastructure issues
 

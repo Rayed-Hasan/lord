@@ -8,6 +8,11 @@ import { JenkinsClient } from './jenkins/index.js';
 import { CircleCIClient } from './circleci/index.js';
 import { PrometheusClient } from './prometheus/index.js';
 import { DockerService } from './docker/index.js';
+import { HelmService, KubernetesService } from './kubernetes/index.js';
+import { SecurityScannerService } from './security/index.js';
+import { FinOpsService } from './finops/index.js';
+import { SopsService, VaultService } from './secrets/index.js';
+import { GrafanaClient, LokiClient, OtelTraceClient } from './observability/index.js';
 import {
   toGitHubActions,
   toGitLabCI,
@@ -17,7 +22,21 @@ import {
 } from './pipeline/index.js';
 
 export interface DevOpsActionRequest {
-  tool: 'terraform' | 'ansible' | 'argocd' | 'jenkins' | 'circleci' | 'prometheus' | 'docker' | 'pipeline';
+  tool:
+    | 'terraform'
+    | 'ansible'
+    | 'argocd'
+    | 'jenkins'
+    | 'circleci'
+    | 'prometheus'
+    | 'docker'
+    | 'pipeline'
+    | 'kubernetes'
+    | 'helm'
+    | 'security'
+    | 'finops'
+    | 'secrets'
+    | 'observability';
   action: string;
   cwd?: string;
   params?: Record<string, unknown>;
@@ -33,10 +52,12 @@ export async function executeDevOpsAction(
 
   switch (req.tool) {
     case 'terraform': {
-      const tf = new TerraformService(executor);
+      const bin = (p['binary'] as 'terraform' | 'tofu' | undefined) ?? 'terraform';
+      const tf = new TerraformService(executor, bin);
       if (req.action === 'init') return tf.init(cwd, p as { upgrade?: boolean; backendConfig?: string[] });
       if (req.action === 'validate') return tf.validate(cwd);
       if (req.action === 'plan') return tf.plan(cwd, p as { varFile?: string; vars?: Record<string, string>; out?: string; destroy?: boolean });
+      if (req.action === 'detectDrift') return tf.detectDrift(cwd, p as { varFile?: string; vars?: Record<string, string> });
       if (req.action === 'apply') return tf.apply(cwd, p as { planFile?: string; varFile?: string; autoApprove?: boolean });
       if (req.action === 'destroy') return tf.destroy(cwd, p as { varFile?: string; autoApprove?: boolean });
       if (req.action === 'stateList') return tf.stateList(cwd);
@@ -145,6 +166,85 @@ export async function executeDevOpsAction(
       if (req.action === 'toJenkinsfile') return toJenkinsfile(def);
       if (req.action === 'toCircleCI') return toCircleCIConfig(def);
       throw new Error(`Unknown pipeline action: ${req.action}`);
+    }
+
+    case 'kubernetes': {
+      const k8s = new KubernetesService(executor);
+      if (req.action === 'getNamespaces') return k8s.getNamespaces(cwd);
+      if (req.action === 'getPods') return k8s.getPods(cwd, p['namespace'] as string | undefined);
+      if (req.action === 'getPodLogs') return k8s.getPodLogs(cwd, String(p['pod']), p as { namespace?: string; container?: string; tail?: number; previous?: boolean });
+      if (req.action === 'execInPod') return k8s.execInPod(cwd, String(p['pod']), (p['command'] as string[]) ?? ['sh'], p as { namespace?: string; container?: string });
+      if (req.action === 'portForwardArgs') return KubernetesService.portForwardArgs(String(p['resource']), Number(p['localPort']), Number(p['remotePort']), p['namespace'] as string | undefined);
+      if (req.action === 'applyManifest') return k8s.applyManifest(cwd, String(p['file']), p['namespace'] as string | undefined);
+      throw new Error(`Unknown kubernetes action: ${req.action}`);
+    }
+
+    case 'helm': {
+      const helm = new HelmService(executor);
+      if (req.action === 'list') return helm.listReleases(cwd, p['namespace'] as string | undefined);
+      if (req.action === 'template') return helm.template(cwd, String(p['release']), String(p['chart']), p as { namespace?: string; valuesFiles?: string[]; set?: Record<string, string> });
+      if (req.action === 'lint') return helm.lint(cwd, String(p['chart']), (p['valuesFiles'] as string[] | undefined) ?? []);
+      if (req.action === 'upgrade') return helm.upgrade(cwd, String(p['release']), String(p['chart']), p as Record<string, unknown>);
+      if (req.action === 'rollback') return helm.rollback(cwd, String(p['release']), Number(p['revision'] ?? 0), p['namespace'] as string | undefined);
+      throw new Error(`Unknown helm action: ${req.action}`);
+    }
+
+    case 'security': {
+      const sec = new SecurityScannerService(executor);
+      if (req.action === 'trivyImage') return sec.trivyScanImage(cwd, String(p['image']), p['severities'] as string[] | undefined);
+      if (req.action === 'trivyFs') return sec.trivyScanFs(cwd, (p['targetPath'] as string | undefined) ?? '.');
+      if (req.action === 'trivyConfig') return sec.trivyScanConfig(cwd, (p['targetPath'] as string | undefined) ?? '.');
+      if (req.action === 'checkov') return sec.checkovScan(cwd, (p['directory'] as string | undefined) ?? '.');
+      if (req.action === 'syftSbom') return sec.syftGenerateSbom(cwd, String(p['target']), p['format'] as 'cyclonedx-json' | 'spdx-json' | undefined);
+      throw new Error(`Unknown security action: ${req.action}`);
+    }
+
+    case 'finops': {
+      const finops = new FinOpsService(executor);
+      if (req.action === 'breakdown') return finops.breakdown(cwd, (p['path'] as string | undefined) ?? '.');
+      if (req.action === 'diff') return finops.diff(cwd, (p['path'] as string | undefined) ?? '.', p['compareTo'] as string | undefined);
+      throw new Error(`Unknown finops action: ${req.action}`);
+    }
+
+    case 'secrets': {
+      if (req.action.startsWith('vault:')) {
+        const vault = new VaultService(executor);
+        const sub = req.action.slice('vault:'.length);
+        if (sub === 'status') return vault.status(cwd);
+        if (sub === 'read') return vault.readSecret(cwd, String(p['path']));
+        if (sub === 'write') return vault.writeSecret(cwd, String(p['path']), (p['entries'] as Record<string, string>) ?? {});
+        if (sub === 'list') return vault.listSecrets(cwd, String(p['path']));
+      }
+      if (req.action.startsWith('sops:')) {
+        const sops = new SopsService(executor);
+        const sub = req.action.slice('sops:'.length);
+        if (sub === 'decrypt') return sops.decrypt(cwd, String(p['filePath']));
+        if (sub === 'encrypt') return sops.encrypt(cwd, String(p['filePath']), Boolean(p['inPlace']));
+        if (sub === 'execWithSecrets') return sops.execWithSecrets(cwd, String(p['secretsFile']), (p['command'] as string[]) ?? []);
+      }
+      throw new Error(`Unknown secrets action: ${req.action}`);
+    }
+
+    case 'observability': {
+      if (req.action.startsWith('loki:')) {
+        const loki = new LokiClient(p as { baseUrl?: string; bearerToken?: string });
+        const sub = req.action.slice('loki:'.length);
+        if (sub === 'queryRange') return loki.queryRange(String(p['logql']), p as { start?: string; end?: string; limit?: number });
+        if (sub === 'labels') return loki.labels();
+      }
+      if (req.action.startsWith('grafana:')) {
+        const grafana = new GrafanaClient(p as { baseUrl?: string; apiKey?: string });
+        const sub = req.action.slice('grafana:'.length);
+        if (sub === 'health') return grafana.health();
+        if (sub === 'listDashboards') return grafana.listDashboards((p['query'] as string | undefined) ?? '');
+      }
+      if (req.action.startsWith('otel:')) {
+        const otel = new OtelTraceClient(p as { baseUrl?: string; bearerToken?: string });
+        const sub = req.action.slice('otel:'.length);
+        if (sub === 'searchTraces') return otel.searchTraces(p['query'] as string | undefined, p['limit'] as number | undefined);
+        if (sub === 'getTrace') return otel.getTrace(String(p['traceId']));
+      }
+      throw new Error(`Unknown observability action: ${req.action}`);
     }
   }
 }

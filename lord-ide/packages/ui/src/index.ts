@@ -34,3 +34,7 @@ export * from './plugin-store/index.js';
 
 // Phase 10.4 — Onboarding Wizard
 export * from './onboarding/index.js';
+
+// Phase 1.8 & Phase 4 — Symbol Outline & Data Science Suite
+export * from './outline/index.js';
+export * from './data-science/index.js';

@@ -28,6 +28,7 @@ dist/
 **/dist/
 dist-releases/
 **/dist-releases/
+lord-ide/apps/desktop/renderer/
 .turbo/
 **/.turbo/
 .next/

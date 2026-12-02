@@ -78,8 +78,10 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Build packages
-        run: pnpm build:packages
+      - name: Build packages & web renderer
+        run: |
+          pnpm build:packages
+          pnpm build:web
 
       - name: Build & package desktop (Windows)
         run: pnpm release:win
@@ -89,14 +91,14 @@ jobs:
           CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
 
       - name: Upload Windows artifacts
-        uses: actions/upload-release-asset@v1
+        uses: softprops/action-gh-release@v2
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
-          upload_url: ${{ needs.create-release.outputs.upload_url }}
-          asset_path: apps/desktop/release/LORD-IDE-Setup-x64.exe
-          asset_name: LORD-IDE-Setup-x64.exe
-          asset_content_type: application/octet-stream
+          files: |
+            apps/desktop/release/*.exe
+            apps/desktop/release/*.msi
+            apps/desktop/release/*.zip
 
   # ── Build Desktop — macOS ──────────────────────────────────────────────────
   build-macos:
@@ -118,8 +120,10 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Build packages
-        run: pnpm build:packages
+      - name: Build packages & web renderer
+        run: |
+          pnpm build:packages
+          pnpm build:web
 
       - name: Build & package desktop (macOS)
         run: pnpm release:mac
@@ -129,15 +133,14 @@ jobs:
           APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
 
-      - name: Upload macOS ARM artifact
-        uses: actions/upload-release-asset@v1
+      - name: Upload macOS artifacts
+        uses: softprops/action-gh-release@v2
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
-          upload_url: ${{ needs.create-release.outputs.upload_url }}
-          asset_path: apps/desktop/release/LORD-IDE-arm64.dmg
-          asset_name: LORD-IDE-arm64.dmg
-          asset_content_type: application/octet-stream
+          files: |
+            apps/desktop/release/*.dmg
+            apps/desktop/release/*.zip
 
   # ── Build Desktop — Linux ──────────────────────────────────────────────────
   build-linux:
@@ -162,23 +165,25 @@ jobs:
       - name: Install Linux build deps
         run: sudo apt-get install -y rpm fakeroot
 
-      - name: Build packages
-        run: pnpm build:packages
+      - name: Build packages & web renderer
+        run: |
+          pnpm build:packages
+          pnpm build:web
 
       - name: Build & package desktop (Linux)
         run: pnpm release:linux
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Upload AppImage
-        uses: actions/upload-release-asset@v1
+      - name: Upload Linux artifacts
+        uses: softprops/action-gh-release@v2
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
-          upload_url: ${{ needs.create-release.outputs.upload_url }}
-          asset_path: apps/desktop/release/LORD-IDE-x86_64.AppImage
-          asset_name: LORD-IDE-x86_64.AppImage
-          asset_content_type: application/octet-stream
+          files: |
+            apps/desktop/release/*.AppImage
+            apps/desktop/release/*.deb
+            apps/desktop/release/*.rpm
 
   # ── Deploy Website ─────────────────────────────────────────────────────────
   deploy-website:

@@ -42,14 +42,18 @@ try {
   process.exit(1);
 }
 
-// Copy binary to claw-bin/
+// Copy binary to claw-bin/ and apps/desktop/resources/bin/
 mkdirSync(CLAW_BIN_DIR, { recursive: true });
+const DESKTOP_BIN_DIR = join(ROOT, 'apps', 'desktop', 'resources', 'bin');
+mkdirSync(DESKTOP_BIN_DIR, { recursive: true });
 const srcBin = join(CLAW_SRC, 'target', 'release', BIN_NAME);
 const dstBin = join(CLAW_BIN_DIR, BIN_NAME);
+const dstDesktopBin = join(DESKTOP_BIN_DIR, BIN_NAME);
 
 if (existsSync(srcBin)) {
   copyFileSync(srcBin, dstBin);
-  console.log(`✓ claw binary copied to ${dstBin}`);
+  copyFileSync(srcBin, dstDesktopBin);
+  console.log(`✓ claw binary copied to ${dstBin} and ${dstDesktopBin}`);
 } else {
   console.error(`✗ Binary not found at ${srcBin}`);
   process.exit(1);
