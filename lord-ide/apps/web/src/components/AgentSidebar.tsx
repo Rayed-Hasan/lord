@@ -288,7 +288,7 @@ export function AgentSidebar({ onClose }: AgentSidebarProps) {
 
   return (
     <div
-      className="flex flex-col w-80 bg-sidebar border-l border-border shrink-0"
+      className="flex flex-col w-full h-full bg-sidebar border-l border-border shrink-0"
       style={{ borderTop: `2px solid ${meta.color}` }}
       aria-label="Agent Sidebar"
     >

@@ -85,7 +85,7 @@ export function Terminal({ onClose }: TerminalProps) {
     }
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!input.trim()) return;
 
@@ -112,27 +112,68 @@ export function Terminal({ onClose }: TerminalProps) {
       setLines([
         ...newLines,
         { type: 'output' as const, content: 'claw <request> — ask the LORD terminal agent' },
+        { type: 'output' as const, content: '<any shell command> — execute in workspace shell' },
         { type: 'output' as const, content: 'clear — clear the terminal' },
       ]);
       setInput('');
       return;
     }
-    setLines([
-      ...newLines,
-      { type: 'output' as const, content: `Command not found: ${command}. Type 'claw <request>' to use the agent.` },
-    ]);
+
     setInput('');
+    try {
+      const res = await fetch('/api/terminal', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ command }),
+      });
+      const data = (await res.json()) as { ok: boolean; stdout?: string; stderr?: string; exitCode?: number; error?: string };
+      const outLines: TerminalLine[] = [];
+      if (data.stdout) {
+        for (const l of data.stdout.split('\n')) outLines.push({ type: 'output', content: l });
+      }
+      if (data.stderr) {
+        for (const l of data.stderr.split('\n')) outLines.push({ type: 'error', content: l });
+      }
+      if (data.error) outLines.push({ type: 'error', content: data.error });
+      if (outLines.length === 0) {
+        outLines.push({ type: 'output', content: `(exited with code ${data.exitCode ?? 0})` });
+      }
+      setLines((prev) => [...prev, ...outLines]);
+    } catch (err) {
+      setLines((prev) => [
+        ...prev,
+        { type: 'error', content: err instanceof Error ? err.message : String(err) },
+      ]);
+    }
   };
 
+  const [activeBottomTab, setActiveBottomTab] = useState<'problems' | 'output' | 'debug' | 'terminal' | 'ports'>('terminal');
+
   return (
-    <div className="flex flex-col h-56 bg-background border-t border-border shrink-0">
-      {/* Terminal header */}
-      <div className="flex items-center justify-between px-3 h-8 bg-header border-b border-border shrink-0">
-        <div className="flex items-center gap-2">
-          <span className="text-ui-xs font-semibold uppercase tracking-widest text-foreground-subtle">
-            Terminal
-          </span>
-          <span className="text-ui-xs text-brand bg-accent px-1.5 py-0.5 rounded-md">
+    <div className="flex flex-col h-full bg-background border-t border-border">
+      {/* Bottom panel header (Problems | Output | Debug Console | Terminal | Ports) */}
+      <div className="flex items-center justify-between px-3 h-8 bg-header border-b border-border shrink-0 select-none">
+        <div className="flex items-center gap-4">
+          {([
+            ['problems', 'Problems'],
+            ['output', 'Output'],
+            ['debug', 'Debug Console'],
+            ['terminal', 'Terminal'],
+            ['ports', 'Ports'],
+          ] as const).map(([id, label]) => (
+            <button
+              key={id}
+              onClick={() => setActiveBottomTab(id)}
+              className={`text-ui-xs uppercase tracking-wider h-8 border-b-2 transition-colors ${
+                activeBottomTab === id
+                  ? 'border-brand text-foreground font-medium'
+                  : 'border-transparent text-foreground-subtle hover:text-foreground'
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+          <span className="text-ui-xs text-brand bg-accent px-1.5 py-0.5 rounded">
             claw
           </span>
         </div>
@@ -149,11 +190,12 @@ export function Terminal({ onClose }: TerminalProps) {
         </div>
       </div>
 
-      {/* Terminal output */}
-      <div
-        className="flex-1 overflow-y-auto p-2 font-mono text-ui-sm leading-5 cursor-text"
-        onClick={() => inputRef.current?.focus()}
-      >
+      {/* Panel body */}
+      {activeBottomTab === 'terminal' ? (
+        <div
+          className="flex-1 overflow-y-auto p-2 font-mono text-ui-sm leading-5 cursor-text"
+          onClick={() => inputRef.current?.focus()}
+        >
         {lines.map((line, i) => (
           <div
             key={i}
@@ -184,7 +226,27 @@ export function Terminal({ onClose }: TerminalProps) {
         </form>
 
         <div ref={bottomRef} />
-      </div>
+        </div>
+      ) : activeBottomTab === 'ports' ? (
+        <div className="flex-1 overflow-y-auto p-3 text-ui-xs font-mono text-foreground-subtle">
+          <div className="flex justify-between py-1 border-b border-border text-foreground font-semibold">
+            <span>Port</span>
+            <span>Local Address</span>
+            <span>Process</span>
+          </div>
+          <div className="flex justify-between py-1.5 border-b border-border">
+            <span className="text-brand">3000</span>
+            <span>http://localhost:3000</span>
+            <span>LORD IDE Web (Next.js)</span>
+          </div>
+        </div>
+      ) : (
+        <div className="flex-1 overflow-y-auto p-3 text-ui-xs text-foreground-subtle">
+          {activeBottomTab === 'problems' && 'No problems have been detected in the workspace.'}
+          {activeBottomTab === 'output' && 'LORD IDE runtime, MCP Hub, and DevOps logs appear here.'}
+          {activeBottomTab === 'debug' && 'Debug Console ready. Start a debug or test run to inspect evaluation.'}
+        </div>
+      )}
     </div>
   );
 }

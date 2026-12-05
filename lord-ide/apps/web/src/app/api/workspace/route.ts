@@ -1,0 +1,152 @@
+// LORD IDE Web — Workspace Search & Git Operations API
+// GET  /api/workspace?action=search&q=... | gitStatus | gitDiff&file=...
+// POST /api/workspace { action: 'gitStage' | 'gitUnstage' | 'gitCommit', file?, message? }
+
+import { readdir, readFile, stat } from 'fs/promises';
+import { join, relative, resolve } from 'path';
+import { rustSearchWorkspace } from '@lord/core';
+import { runCommand } from '@lord/testing';
+
+const WORKSPACE_ROOT = resolve(process.cwd(), '../..');
+const IGNORED_DIRS = new Set([
+  'node_modules',
+  '.next',
+  '.git',
+  '.turbo',
+  'dist',
+  'target',
+  'extracted',
+  'graphify-out',
+  'obsidian-vault',
+  'ZCode-main-extracted',
+]);
+
+interface SearchMatch {
+  file: string;
+  line: number;
+  text: string;
+}
+
+async function searchFiles(dir: string, query: string, matches: SearchMatch[], limit = 80): Promise<void> {
+  if (matches.length >= limit) return;
+  const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);
+  for (const entry of entries) {
+    if (matches.length >= limit) break;
+    if (IGNORED_DIRS.has(entry.name)) continue;
+    const full = join(dir, entry.name);
+    if (entry.isDirectory()) {
+      await searchFiles(full, query, matches, limit);
+    } else {
+      const info = await stat(full).catch(() => null);
+      if (!info || info.size > 300_000) continue;
+      if (/\.(png|jpg|jpeg|gif|webp|ico|zip|exe|dll|woff2?|ttf|pdf)$/i.test(entry.name)) continue;
+      const content = await readFile(full, 'utf8').catch(() => '');
+      const lines = content.split('\n');
+      const lowerQ = query.toLowerCase();
+      for (let i = 0; i < lines.length; i++) {
+        if (lines[i]!.toLowerCase().includes(lowerQ)) {
+          matches.push({
+            file: relative(WORKSPACE_ROOT, full).replace(/\\/g, '/'),
+            line: i + 1,
+            text: lines[i]!.trim().slice(0, 140),
+          });
+          if (matches.length >= limit) break;
+        }
+      }
+    }
+  }
+}
+
+export async function GET(request: Request) {
+  try {
+    const { searchParams } = new URL(request.url);
+    const action = searchParams.get('action') ?? 'gitStatus';
+
+    if (action === 'search') {
+      const q = (searchParams.get('q') ?? '').trim();
+      if (!q) return Response.json({ ok: true, matches: [] });
+      const rustRes = await rustSearchWorkspace(WORKSPACE_ROOT, q, 80).catch(() => null);
+      if (rustRes) {
+        return Response.json({ ok: true, engine: rustRes.engine, matches: rustRes.matches });
+      }
+      const matches: SearchMatch[] = [];
+      await searchFiles(WORKSPACE_ROOT, q, matches);
+      return Response.json({ ok: true, engine: 'node-fallback', matches });
+    }
+
+    if (action === 'gitStatus') {
+      const [branchRes, statusRes, logRes] = await Promise.all([
+        runCommand('git', ['branch', '--show-current'], { cwd: WORKSPACE_ROOT, timeoutMs: 5000 }),
+        runCommand('git', ['status', '--porcelain'], { cwd: WORKSPACE_ROOT, timeoutMs: 5000 }),
+        runCommand('git', ['log', '-n', '6', '--oneline'], { cwd: WORKSPACE_ROOT, timeoutMs: 5000 }),
+      ]);
+      const changes = statusRes.stdout
+        .split('\n')
+        .filter((l) => l.trim().length > 0)
+        .map((line) => ({
+          status: line.slice(0, 2),
+          file: line.slice(3).trim(),
+        }));
+      const commits = logRes.stdout
+        .split('\n')
+        .map((l) => l.trim())
+        .filter(Boolean);
+      return Response.json({
+        ok: true,
+        branch: branchRes.stdout.trim() || 'HEAD',
+        changes,
+        commits,
+      });
+    }
+
+    if (action === 'gitDiff') {
+      const file = searchParams.get('file');
+      const args = file ? ['diff', '--', file] : ['diff'];
+      const diffRes = await runCommand('git', args, { cwd: WORKSPACE_ROOT, timeoutMs: 5000 });
+      return Response.json({ ok: true, diff: diffRes.stdout });
+    }
+
+    return Response.json({ ok: false, error: `Unknown action: ${action}` }, { status: 400 });
+  } catch (err) {
+    return Response.json(
+      { ok: false, error: err instanceof Error ? err.message : String(err) },
+      { status: 500 },
+    );
+  }
+}
+
+export async function POST(request: Request) {
+  try {
+    const body = (await request.json()) as {
+      action: 'gitStage' | 'gitUnstage' | 'gitCommit';
+      file?: string;
+      message?: string;
+    };
+
+    if (body.action === 'gitStage') {
+      const args = body.file ? ['add', '--', body.file] : ['add', '-A'];
+      const res = await runCommand('git', args, { cwd: WORKSPACE_ROOT, timeoutMs: 8000 });
+      return Response.json({ ok: res.exitCode === 0, stdout: res.stdout, stderr: res.stderr });
+    }
+
+    if (body.action === 'gitUnstage') {
+      const args = body.file ? ['reset', 'HEAD', '--', body.file] : ['reset', 'HEAD'];
+      const res = await runCommand('git', args, { cwd: WORKSPACE_ROOT, timeoutMs: 8000 });
+      return Response.json({ ok: res.exitCode === 0, stdout: res.stdout, stderr: res.stderr });
+    }
+
+    if (body.action === 'gitCommit') {
+      const msg = (body.message ?? '').trim();
+      if (!msg) return Response.json({ ok: false, error: 'Commit message required' }, { status: 400 });
+      const res = await runCommand('git', ['commit', '-m', msg], { cwd: WORKSPACE_ROOT, timeoutMs: 15000 });
+      return Response.json({ ok: res.exitCode === 0, stdout: res.stdout, stderr: res.stderr });
+    }
+
+    return Response.json({ ok: false, error: `Unknown action: ${String(body.action)}` }, { status: 400 });
+  } catch (err) {
+    return Response.json(
+      { ok: false, error: err instanceof Error ? err.message : String(err) },
+      { status: 500 },
+    );
+  }
+}

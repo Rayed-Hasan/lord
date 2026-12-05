@@ -12,14 +12,29 @@ import {
   Settings,
   FlaskConical,
   Globe,
+  Server,
+  Flame,
+  ListTree,
+  BarChart3,
 } from 'lucide-react';
 
-type SidebarPanel = 'explorer' | 'search' | 'git' | 'extensions' | null;
+export type SidebarPanel =
+  | 'explorer'
+  | 'search'
+  | 'git'
+  | 'extensions'
+  | 'devops'
+  | 'testing'
+  | 'heretic'
+  | 'outline'
+  | 'data-science'
+  | null;
 
 interface ActivityBarProps {
   activePanel: SidebarPanel;
   onPanelChange: (panel: SidebarPanel) => void;
   onToggleAgent: () => void;
+  onOpenSettings: () => void;
   agentOpen: boolean;
 }
 
@@ -28,12 +43,18 @@ const TOP_ITEMS = [
   { id: 'search' as const, icon: Search, label: 'Search' },
   { id: 'git' as const, icon: GitBranch, label: 'Source Control' },
   { id: 'extensions' as const, icon: Puzzle, label: 'Extensions' },
+  { id: 'outline' as const, icon: ListTree, label: 'Symbol Outline' },
+  { id: 'devops' as const, icon: Server, label: 'DevOps Command Center' },
+  { id: 'testing' as const, icon: FlaskConical, label: 'Testing Fortress' },
+  { id: 'heretic' as const, icon: Flame, label: 'Heretic Model Lab' },
+  { id: 'data-science' as const, icon: BarChart3, label: 'Data Science Suite' },
 ];
 
 export function ActivityBar({
   activePanel,
   onPanelChange,
   onToggleAgent,
+  onOpenSettings,
   agentOpen,
 }: ActivityBarProps) {
   const handleClick = (id: SidebarPanel) => {
@@ -63,20 +84,12 @@ export function ActivityBar({
           </button>
         ))}
 
-        {/* Testing shortcut */}
-        <button
-          title="Test Runner"
-          aria-label="Test Runner"
-          className="flex items-center justify-center w-10 h-10 rounded-md text-foreground-subtle hover:text-foreground transition-colors mt-2"
-        >
-          <FlaskConical size={20} strokeWidth={1.5} />
-        </button>
-
         {/* Public APIs shortcut */}
         <button
           title="Public API Registry"
           aria-label="Public API Registry"
-          className="flex items-center justify-center w-10 h-10 rounded-md text-foreground-subtle hover:text-foreground transition-colors"
+          onClick={() => handleClick('extensions')}
+          className="flex items-center justify-center w-10 h-10 rounded-md text-foreground-subtle hover:text-foreground transition-colors mt-2"
         >
           <Globe size={20} strokeWidth={1.5} />
         </button>
@@ -100,8 +113,9 @@ export function ActivityBar({
 
         {/* Settings */}
         <button
-          title="Settings"
+          title="Settings (Ctrl+,)"
           aria-label="Settings"
+          onClick={onOpenSettings}
           className="flex items-center justify-center w-10 h-10 rounded-md text-foreground-subtle hover:text-foreground transition-colors"
         >
           <Settings size={20} strokeWidth={1.5} />

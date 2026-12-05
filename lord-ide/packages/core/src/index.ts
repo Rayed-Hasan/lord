@@ -40,3 +40,6 @@ export * from './diagnostics/index.js';
 
 // Phase 10 — Auto-update
 export * from './updater/index.js';
+
+// Native Rust Speed Engine (Zed-inspired)
+export * from './native/zed-core.js';

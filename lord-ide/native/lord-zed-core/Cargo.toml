@@ -1,0 +1,9 @@
+[package]
+name = "lord-zed-core"
+version = "0.1.0"
+edition = "2021"
+description = "Native Rust speed engine for LORD IDE (Zed-inspired rope buffer, fast diff, and workspace search)"
+
+[[bin]]
+name = "lord-zed-core"
+path = "src/main.rs"

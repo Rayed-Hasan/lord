@@ -78,14 +78,14 @@ export function extractSearchReplaceBlocks(response: string): SearchReplaceBlock
       mode = 'replace';
       continue;
     }
-    // Start markers
-    if (/^<{5,}\s*SEARCH$/i.test(line) || /^```search$/i.test(line) || /^SEARCH:$/i.test(line)) {
+    // Start markers (supports SEARCH/REPLACE and Void ORIGINAL/UPDATED blocks)
+    if (/^<{5,}\s*(?:SEARCH|ORIGINAL)$/i.test(line) || /^```search$/i.test(line) || /^SEARCH:$/i.test(line)) {
       flush();
       mode = 'search';
       continue;
     }
     // End markers
-    if (/^>{5,}\s*REPLACE$/i.test(line) || /^```$/i.test(line) || /^>>>>>>> REPLACE$/i.test(line)) {
+    if (/^>{5,}\s*(?:REPLACE|UPDATED)$/i.test(line) || /^```$/i.test(line)) {
       flush();
       continue;
     }
