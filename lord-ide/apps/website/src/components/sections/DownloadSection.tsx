@@ -1,5 +1,9 @@
-import React from 'react';
+'use client';
+
+import React, { useEffect, useState } from 'react';
 import { Download, Monitor, Apple, TerminalSquare } from 'lucide-react';
+
+const GITHUB_RELEASES_BASE = 'https://github.com/Rayed-Hasan/lord/releases/latest/download';
 
 const DOWNLOADS = [
   {
@@ -7,8 +11,8 @@ const DOWNLOADS = [
     icon: Monitor,
     color: '#7fb0d4',
     releases: [
-      { label: 'Windows x64 (Installer)', file: 'LORD-IDE-Setup-x64.exe', size: '~120 MB' },
-      { label: 'Windows x64 (Portable)', file: 'LORD-IDE-Portable-x64.zip', size: '~140 MB' },
+      { label: 'Windows x64 (Installer)', file: 'LORD-IDE-Setup-0.1.0.exe', size: '~120 MB' },
+      { label: 'Windows x64 (Portable)', file: 'LORD-IDE-Setup-0.1.0.zip', size: '~140 MB' },
     ],
   },
   {
@@ -16,8 +20,8 @@ const DOWNLOADS = [
     icon: Apple,
     color: '#d4d4d4',
     releases: [
-      { label: 'macOS Apple Silicon', file: 'LORD-IDE-arm64.dmg', size: '~130 MB' },
-      { label: 'macOS Intel', file: 'LORD-IDE-x64.dmg', size: '~130 MB' },
+      { label: 'macOS Apple Silicon', file: 'LORD-IDE-0.1.0-arm64.dmg', size: '~130 MB' },
+      { label: 'macOS Intel', file: 'LORD-IDE-0.1.0-x64.dmg', size: '~130 MB' },
     ],
   },
   {
@@ -25,14 +29,22 @@ const DOWNLOADS = [
     icon: TerminalSquare,
     color: '#f97316',
     releases: [
-      { label: 'AppImage (universal)', file: 'LORD-IDE-x86_64.AppImage', size: '~140 MB' },
-      { label: 'Debian / Ubuntu (.deb)', file: 'LORD-IDE-amd64.deb', size: '~120 MB' },
-      { label: 'Fedora / RHEL (.rpm)', file: 'LORD-IDE-x86_64.rpm', size: '~120 MB' },
+      { label: 'AppImage (universal)', file: 'LORD-IDE-0.1.0.AppImage', size: '~140 MB' },
+      { label: 'Debian / Ubuntu (.deb)', file: 'LORD-IDE-0.1.0.deb', size: '~120 MB' },
+      { label: 'Fedora / RHEL (.rpm)', file: 'LORD-IDE-0.1.0.rpm', size: '~120 MB' },
     ],
   },
 ];
 
 export function DownloadSection() {
+  const [detectedPlatform, setDetectedPlatform] = useState('Windows x64');
+
+  useEffect(() => {
+    const ua = navigator.userAgent.toLowerCase();
+    if (ua.includes('mac')) setDetectedPlatform('macOS');
+    else if (ua.includes('linux')) setDetectedPlatform('Linux');
+    else setDetectedPlatform('Windows x64');
+  }, []);
   return (
     <section id="download" className="py-24 px-6 bg-[#050505]">
       <div className="max-w-5xl mx-auto">
@@ -46,7 +58,7 @@ export function DownloadSection() {
             Free built-in agents included.
           </p>
           <div className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#141e2b] border border-[#234267] text-[#7fb0d4] text-xs font-mono">
-            <Monitor size={14} /> Auto-detected platform: Windows x64 (Recommended installer highlighted)
+            <Monitor size={14} /> Auto-detected platform: {detectedPlatform} (Recommended installer highlighted)
           </div>
         </div>
 
@@ -67,7 +79,7 @@ export function DownloadSection() {
                 {releases.map(({ label, file, size }) => (
                   <a
                     key={file}
-                    href={`https://github.com/lordide/lord-ide/releases/latest/download/${file}`}
+                    href={`${GITHUB_RELEASES_BASE}/${file}`}
                     className="flex items-center justify-between gap-3 px-3 py-2.5 rounded-lg border border-[#1a1a1a] bg-[#080808] hover:border-[#2a2a2a] hover:bg-[#111] transition-colors group"
                     aria-label={`Download ${label}`}
                   >

@@ -3,7 +3,7 @@
 
 import { NextRequest } from 'next/server';
 import { AgentRuntime } from '@lord/agent-runtime';
-import type { AgentType, AIProvider } from '@lord/core';
+import type { AgentType, AIProvider, ProviderConfig } from '@lord/core';
 
 // One runtime per server process
 const runtime = new AgentRuntime();
@@ -17,6 +17,10 @@ interface AgentRequestBody {
   message: string;
   skill?: string;
   provider?: AIProvider;
+  providerConfig?: ProviderConfig;
+  workspaceRoot?: string;
+  activeFilePath?: string;
+  contextFiles?: string[];
 }
 
 export async function POST(req: NextRequest) {
@@ -31,9 +35,14 @@ export async function POST(req: NextRequest) {
     return Response.json({ error: 'message is required' }, { status: 400 });
   }
 
+  if (body.providerConfig?.provider) {
+    runtime.setProviderConfig(body.providerConfig);
+  }
+
+  const chosenProvider = body.providerConfig?.provider ?? body.provider ?? 'lord-free';
   const session =
     (body.sessionId ? runtime.getSession(body.sessionId) : undefined) ??
-    runtime.createSession(body.agentType ?? 'code', body.provider ?? 'lord-free');
+    runtime.createSession(body.agentType ?? 'code', chosenProvider, body.providerConfig?.model);
 
   const encoder = new TextEncoder();
   const stream = new ReadableStream({
@@ -48,7 +57,12 @@ export async function POST(req: NextRequest) {
         const reply = await runtime.sendMessage(
           session.id,
           body.message,
-          { skill: body.skill },
+          {
+            ...(body.skill ? { skill: body.skill } : {}),
+            ...(body.workspaceRoot ? { workspaceRoot: body.workspaceRoot } : {}),
+            ...(body.activeFilePath ? { activeFilePath: body.activeFilePath } : {}),
+            ...(body.contextFiles?.length ? { contextFiles: body.contextFiles } : {}),
+          },
           (chunk) => {
             if (chunk.delta) send('delta', { delta: chunk.delta });
           },

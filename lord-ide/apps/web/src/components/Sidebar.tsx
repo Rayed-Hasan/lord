@@ -27,18 +27,24 @@ interface FileEntry {
 
 interface SidebarProps {
   panel: Exclude<SidebarPanel, null>;
+  workspaceRoot?: string;
+  workspaceName?: string;
   activeFilePath?: string;
   activeFileContent?: string;
   activeFileLanguage?: string;
   onOpenFile: (filePath: string) => void;
+  onOpenFolder?: () => void;
 }
 
 export function Sidebar({
   panel,
+  workspaceRoot,
+  workspaceName = 'lord',
   activeFilePath,
   activeFileContent,
   activeFileLanguage,
   onOpenFile,
+  onOpenFolder,
 }: SidebarProps) {
   return (
     <div className="w-full h-full bg-sidebar border-r border-border flex flex-col overflow-hidden">
@@ -55,20 +61,31 @@ export function Sidebar({
           {panel === 'heretic' && 'Heretic Model Lab'}
           {panel === 'data-science' && 'Data Science Suite'}
         </span>
+        {panel === 'explorer' && onOpenFolder && (
+          <button
+            onClick={onOpenFolder}
+            className="text-ui-xs text-brand hover:underline"
+            title="Open Folder (Ctrl+O)"
+          >
+            Open Folder
+          </button>
+        )}
       </div>
 
       {/* Panel content */}
       <div className="flex-1 overflow-y-auto min-h-0 flex flex-col">
         {panel === 'explorer' && (
           <FileExplorer
+            workspaceRoot={workspaceRoot}
+            workspaceName={workspaceName}
             activeFilePath={activeFilePath}
             activeFileContent={activeFileContent}
             activeFileLanguage={activeFileLanguage}
             onOpenFile={onOpenFile}
           />
         )}
-        {panel === 'search' && <SearchPanel onOpenFile={onOpenFile} />}
-        {panel === 'git' && <GitPanel onOpenFile={onOpenFile} />}
+        {panel === 'search' && <SearchPanel workspaceRoot={workspaceRoot} onOpenFile={onOpenFile} />}
+        {panel === 'git' && <GitPanel workspaceRoot={workspaceRoot} onOpenFile={onOpenFile} />}
         {panel === 'extensions' && <ExtensionsPanel />}
         {panel === 'outline' && <OutlinePanel />}
         {panel === 'devops' && <DevOpsPanel />}
@@ -81,11 +98,15 @@ export function Sidebar({
 }
 
 function FileExplorer({
+  workspaceRoot,
+  workspaceName,
   activeFilePath,
   activeFileContent,
   activeFileLanguage,
   onOpenFile,
 }: {
+  workspaceRoot?: string;
+  workspaceName: string;
   activeFilePath?: string;
   activeFileContent?: string;
   activeFileLanguage?: string;
@@ -101,7 +122,8 @@ function FileExplorer({
   const loadDir = useCallback(async (dir: string) => {
     setLoadingDir(dir);
     try {
-      const res = await fetch(`/api/files?dir=${encodeURIComponent(dir)}`);
+      const rootQs = workspaceRoot ? `&root=${encodeURIComponent(workspaceRoot)}` : '';
+      const res = await fetch(`/api/files?dir=${encodeURIComponent(dir)}${rootQs}`);
       const data = (await res.json()) as { ok: boolean; items?: FileEntry[] };
       if (data.ok && data.items) {
         setChildrenMap((prev) => ({ ...prev, [dir]: data.items! }));
@@ -111,9 +133,11 @@ function FileExplorer({
     } finally {
       setLoadingDir(null);
     }
-  }, []);
+  }, [workspaceRoot]);
 
   useEffect(() => {
+    setChildrenMap({});
+    setExpanded({ '.': true });
     void loadDir('.');
   }, [loadDir]);
 
@@ -191,7 +215,7 @@ function FileExplorer({
           className="flex items-center gap-1 text-ui-xs font-bold uppercase tracking-wider text-foreground"
         >
           {workspaceOpen ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
-          <span>lord</span>
+          <span>{workspaceName}</span>
         </button>
         <button
           onClick={() => void loadDir('.')}
@@ -252,7 +276,7 @@ function FileExplorer({
   );
 }
 
-function SearchPanel({ onOpenFile }: { onOpenFile: (filePath: string) => void }) {
+function SearchPanel({ workspaceRoot, onOpenFile }: { workspaceRoot?: string; onOpenFile: (filePath: string) => void }) {
   const [query, setQuery] = useState('');
   const [matches, setMatches] = useState<Array<{ file: string; line: number; text: string }>>([]);
   const [searching, setSearching] = useState(false);
@@ -265,7 +289,8 @@ function SearchPanel({ onOpenFile }: { onOpenFile: (filePath: string) => void })
     }
     setSearching(true);
     try {
-      const res = await fetch(`/api/workspace?action=search&q=${encodeURIComponent(query.trim())}`);
+      const rootQs = workspaceRoot ? `&root=${encodeURIComponent(workspaceRoot)}` : '';
+      const res = await fetch(`/api/workspace?action=search&q=${encodeURIComponent(query.trim())}${rootQs}`);
       const data = (await res.json()) as { ok: boolean; matches?: Array<{ file: string; line: number; text: string }> };
       if (data.ok) setMatches(data.matches ?? []);
     } finally {
@@ -308,7 +333,7 @@ function SearchPanel({ onOpenFile }: { onOpenFile: (filePath: string) => void })
   );
 }
 
-function GitPanel({ onOpenFile }: { onOpenFile: (filePath: string) => void }) {
+function GitPanel({ workspaceRoot, onOpenFile }: { workspaceRoot?: string; onOpenFile: (filePath: string) => void }) {
   const [branch, setBranch] = useState('main');
   const [changes, setChanges] = useState<Array<{ status: string; file: string }>>([]);
   const [commits, setCommits] = useState<string[]>([]);
@@ -317,7 +342,8 @@ function GitPanel({ onOpenFile }: { onOpenFile: (filePath: string) => void }) {
   const [busy, setBusy] = useState(false);
 
   const refresh = useCallback(async () => {
-    const res = await fetch('/api/workspace?action=gitStatus');
+    const rootQs = workspaceRoot ? `&root=${encodeURIComponent(workspaceRoot)}` : '';
+    const res = await fetch(`/api/workspace?action=gitStatus${rootQs}`);
     const data = (await res.json()) as {
       ok: boolean;
       branch?: string;
@@ -329,7 +355,7 @@ function GitPanel({ onOpenFile }: { onOpenFile: (filePath: string) => void }) {
       setChanges(data.changes ?? []);
       setCommits(data.commits ?? []);
     }
-  }, []);
+  }, [workspaceRoot]);
 
   useEffect(() => {
     void refresh();
@@ -341,7 +367,7 @@ function GitPanel({ onOpenFile }: { onOpenFile: (filePath: string) => void }) {
       await fetch('/api/workspace', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action, ...payload }),
+        body: JSON.stringify({ action, ...payload, ...(workspaceRoot ? { root: workspaceRoot } : {}) }),
       });
       if (action === 'gitCommit') setCommitMsg('');
       await refresh();
@@ -351,7 +377,8 @@ function GitPanel({ onOpenFile }: { onOpenFile: (filePath: string) => void }) {
   };
 
   const viewDiff = async (file: string) => {
-    const res = await fetch(`/api/workspace?action=gitDiff&file=${encodeURIComponent(file)}`);
+    const rootQs = workspaceRoot ? `&root=${encodeURIComponent(workspaceRoot)}` : '';
+    const res = await fetch(`/api/workspace?action=gitDiff&file=${encodeURIComponent(file)}${rootQs}`);
     const data = (await res.json()) as { ok: boolean; diff?: string };
     setDiffText(data.diff || '(no unstaged diff — file may be untracked or staged)');
   };

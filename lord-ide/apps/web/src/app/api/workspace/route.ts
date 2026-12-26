@@ -7,7 +7,12 @@ import { join, relative, resolve } from 'path';
 import { rustSearchWorkspace } from '@lord/core';
 import { runCommand } from '@lord/testing';
 
-const WORKSPACE_ROOT = resolve(process.cwd(), '../..');
+const DEFAULT_WORKSPACE_ROOT = resolve(process.cwd(), '../..');
+
+function resolveWorkspaceRoot(rootParam: string | null | undefined): string {
+  if (!rootParam || !rootParam.trim()) return DEFAULT_WORKSPACE_ROOT;
+  return resolve(rootParam.trim());
+}
 const IGNORED_DIRS = new Set([
   'node_modules',
   '.next',
@@ -27,7 +32,7 @@ interface SearchMatch {
   text: string;
 }
 
-async function searchFiles(dir: string, query: string, matches: SearchMatch[], limit = 80): Promise<void> {
+async function searchFiles(rootDir: string, dir: string, query: string, matches: SearchMatch[], limit = 80): Promise<void> {
   if (matches.length >= limit) return;
   const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);
   for (const entry of entries) {
@@ -35,7 +40,7 @@ async function searchFiles(dir: string, query: string, matches: SearchMatch[], l
     if (IGNORED_DIRS.has(entry.name)) continue;
     const full = join(dir, entry.name);
     if (entry.isDirectory()) {
-      await searchFiles(full, query, matches, limit);
+      await searchFiles(rootDir, full, query, matches, limit);
     } else {
       const info = await stat(full).catch(() => null);
       if (!info || info.size > 300_000) continue;
@@ -46,7 +51,7 @@ async function searchFiles(dir: string, query: string, matches: SearchMatch[], l
       for (let i = 0; i < lines.length; i++) {
         if (lines[i]!.toLowerCase().includes(lowerQ)) {
           matches.push({
-            file: relative(WORKSPACE_ROOT, full).replace(/\\/g, '/'),
+            file: relative(rootDir, full).replace(/\\/g, '/'),
             line: i + 1,
             text: lines[i]!.trim().slice(0, 140),
           });
@@ -60,25 +65,26 @@ async function searchFiles(dir: string, query: string, matches: SearchMatch[], l
 export async function GET(request: Request) {
   try {
     const { searchParams } = new URL(request.url);
+    const workspaceRoot = resolveWorkspaceRoot(searchParams.get('root'));
     const action = searchParams.get('action') ?? 'gitStatus';
 
     if (action === 'search') {
       const q = (searchParams.get('q') ?? '').trim();
       if (!q) return Response.json({ ok: true, matches: [] });
-      const rustRes = await rustSearchWorkspace(WORKSPACE_ROOT, q, 80).catch(() => null);
+      const rustRes = await rustSearchWorkspace(workspaceRoot, q, 80).catch(() => null);
       if (rustRes) {
         return Response.json({ ok: true, engine: rustRes.engine, matches: rustRes.matches });
       }
       const matches: SearchMatch[] = [];
-      await searchFiles(WORKSPACE_ROOT, q, matches);
+      await searchFiles(workspaceRoot, workspaceRoot, q, matches);
       return Response.json({ ok: true, engine: 'node-fallback', matches });
     }
 
     if (action === 'gitStatus') {
       const [branchRes, statusRes, logRes] = await Promise.all([
-        runCommand('git', ['branch', '--show-current'], { cwd: WORKSPACE_ROOT, timeoutMs: 5000 }),
-        runCommand('git', ['status', '--porcelain'], { cwd: WORKSPACE_ROOT, timeoutMs: 5000 }),
-        runCommand('git', ['log', '-n', '6', '--oneline'], { cwd: WORKSPACE_ROOT, timeoutMs: 5000 }),
+        runCommand('git', ['branch', '--show-current'], { cwd: workspaceRoot, timeoutMs: 5000 }),
+        runCommand('git', ['status', '--porcelain'], { cwd: workspaceRoot, timeoutMs: 5000 }),
+        runCommand('git', ['log', '-n', '6', '--oneline'], { cwd: workspaceRoot, timeoutMs: 5000 }),
       ]);
       const changes = statusRes.stdout
         .split('\n')
@@ -102,7 +108,7 @@ export async function GET(request: Request) {
     if (action === 'gitDiff') {
       const file = searchParams.get('file');
       const args = file ? ['diff', '--', file] : ['diff'];
-      const diffRes = await runCommand('git', args, { cwd: WORKSPACE_ROOT, timeoutMs: 5000 });
+      const diffRes = await runCommand('git', args, { cwd: workspaceRoot, timeoutMs: 5000 });
       return Response.json({ ok: true, diff: diffRes.stdout });
     }
 
@@ -121,24 +127,26 @@ export async function POST(request: Request) {
       action: 'gitStage' | 'gitUnstage' | 'gitCommit';
       file?: string;
       message?: string;
+      root?: string;
     };
+    const workspaceRoot = resolveWorkspaceRoot(body.root);
 
     if (body.action === 'gitStage') {
       const args = body.file ? ['add', '--', body.file] : ['add', '-A'];
-      const res = await runCommand('git', args, { cwd: WORKSPACE_ROOT, timeoutMs: 8000 });
+      const res = await runCommand('git', args, { cwd: workspaceRoot, timeoutMs: 8000 });
       return Response.json({ ok: res.exitCode === 0, stdout: res.stdout, stderr: res.stderr });
     }
 
     if (body.action === 'gitUnstage') {
       const args = body.file ? ['reset', 'HEAD', '--', body.file] : ['reset', 'HEAD'];
-      const res = await runCommand('git', args, { cwd: WORKSPACE_ROOT, timeoutMs: 8000 });
+      const res = await runCommand('git', args, { cwd: workspaceRoot, timeoutMs: 8000 });
       return Response.json({ ok: res.exitCode === 0, stdout: res.stdout, stderr: res.stderr });
     }
 
     if (body.action === 'gitCommit') {
       const msg = (body.message ?? '').trim();
       if (!msg) return Response.json({ ok: false, error: 'Commit message required' }, { status: 400 });
-      const res = await runCommand('git', ['commit', '-m', msg], { cwd: WORKSPACE_ROOT, timeoutMs: 15000 });
+      const res = await runCommand('git', ['commit', '-m', msg], { cwd: workspaceRoot, timeoutMs: 15000 });
       return Response.json({ ok: res.exitCode === 0, stdout: res.stdout, stderr: res.stderr });
     }
 

@@ -78,6 +78,16 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Build native Rust binaries (Windows)
+        shell: bash
+        run: |
+          cargo build --release --manifest-path native/lord-zed-core/Cargo.toml
+          mkdir -p apps/desktop/resources/bin
+          cp native/lord-zed-core/target/release/lord-zed-core.exe apps/desktop/resources/bin/lord-zed-core.exe
+          pnpm build:claw || true
+
       - name: Build packages & web renderer
         run: |
           pnpm build:packages
@@ -119,6 +129,15 @@ jobs:
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Build native Rust binaries (macOS)
+        run: |
+          cargo build --release --manifest-path native/lord-zed-core/Cargo.toml
+          mkdir -p apps/desktop/resources/bin
+          cp native/lord-zed-core/target/release/lord-zed-core apps/desktop/resources/bin/lord-zed-core
+          pnpm build:claw || true
 
       - name: Build packages & web renderer
         run: |
@@ -164,6 +183,15 @@ jobs:
 
       - name: Install Linux build deps
         run: sudo apt-get install -y rpm fakeroot
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Build native Rust binaries (Linux)
+        run: |
+          cargo build --release --manifest-path native/lord-zed-core/Cargo.toml
+          mkdir -p apps/desktop/resources/bin
+          cp native/lord-zed-core/target/release/lord-zed-core apps/desktop/resources/bin/lord-zed-core
+          pnpm build:claw || true
 
       - name: Build packages & web renderer
         run: |

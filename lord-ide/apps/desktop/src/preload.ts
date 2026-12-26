@@ -6,6 +6,8 @@ import { contextBridge, ipcRenderer } from 'electron';
 const lordAPI = {
   getPlatform: (): Promise<string> => ipcRenderer.invoke('lord:get-platform'),
   getVersion: (): Promise<string> => ipcRenderer.invoke('lord:get-version'),
+  workspaceGet: (): Promise<string> => ipcRenderer.invoke('lord:workspace:get'),
+  workspaceOpenFolder: (): Promise<string | null> => ipcRenderer.invoke('lord:workspace:open-folder'),
   openExternal: (url: string): Promise<void> => ipcRenderer.invoke('lord:open-external', url),
 
   // Agent runtime

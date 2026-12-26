@@ -3,13 +3,18 @@
 // POST /api/files { file, content } (save file)
 
 import { readdir, readFile, stat, writeFile } from 'fs/promises';
-import { extname, join, resolve } from 'path';
+import { basename, extname, resolve } from 'path';
 
-const WORKSPACE_ROOT = resolve(process.cwd(), '../..');
+const DEFAULT_WORKSPACE_ROOT = resolve(process.cwd(), '../..');
 
-function safeResolve(relOrAbs: string): string {
-  const target = resolve(WORKSPACE_ROOT, relOrAbs);
-  if (!target.startsWith(WORKSPACE_ROOT)) {
+function resolveWorkspaceRoot(rootParam: string | null | undefined): string {
+  if (!rootParam || !rootParam.trim()) return DEFAULT_WORKSPACE_ROOT;
+  return resolve(rootParam.trim());
+}
+
+function safeResolve(workspaceRoot: string, relOrAbs: string): string {
+  const target = resolve(workspaceRoot, relOrAbs);
+  if (!target.startsWith(workspaceRoot)) {
     throw new Error('Access denied outside workspace root');
   }
   return target;
@@ -44,9 +49,10 @@ function detectLanguage(filePath: string): string {
 export async function GET(request: Request) {
   try {
     const { searchParams } = new URL(request.url);
+    const workspaceRoot = resolveWorkspaceRoot(searchParams.get('root'));
     const fileParam = searchParams.get('file');
     if (fileParam !== null) {
-      const full = safeResolve(fileParam);
+      const full = safeResolve(workspaceRoot, fileParam);
       const info = await stat(full);
       if (info.size > 1_000_000) {
         return Response.json({ ok: false, error: 'File exceeds 1MB preview limit' }, { status: 413 });
@@ -61,7 +67,7 @@ export async function GET(request: Request) {
     }
 
     const dirParam = searchParams.get('dir') ?? '.';
-    const fullDir = safeResolve(dirParam);
+    const fullDir = safeResolve(workspaceRoot, dirParam);
     const entries = await readdir(fullDir, { withFileTypes: true });
     const items = entries
       .filter((e) => !IGNORED.has(e.name))
@@ -75,7 +81,7 @@ export async function GET(request: Request) {
         return a.name.localeCompare(b.name);
       });
 
-    return Response.json({ ok: true, rootName: 'lord', dir: dirParam, items });
+    return Response.json({ ok: true, rootName: basename(workspaceRoot) || 'workspace', rootPath: workspaceRoot, dir: dirParam, items });
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     return Response.json({ ok: false, error: message }, { status: 400 });
@@ -84,11 +90,12 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   try {
-    const body = (await request.json()) as { file?: string; content?: string };
+    const body = (await request.json()) as { file?: string; content?: string; root?: string };
     if (!body.file || typeof body.content !== 'string') {
       return Response.json({ ok: false, error: 'Missing file or content' }, { status: 400 });
     }
-    const full = safeResolve(body.file);
+    const workspaceRoot = resolveWorkspaceRoot(body.root);
+    const full = safeResolve(workspaceRoot, body.file);
     await writeFile(full, body.content, 'utf8');
     return Response.json({ ok: true, path: body.file });
   } catch (err) {

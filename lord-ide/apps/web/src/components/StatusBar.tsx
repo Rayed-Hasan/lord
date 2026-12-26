@@ -3,13 +3,21 @@
 'use client';
 
 import React from 'react';
-import { GitBranch, Bot, TerminalSquare, Wifi, CheckCircle2 } from 'lucide-react';
+import { GitBranch, Bot, TerminalSquare, Wifi, CheckCircle2, AlertCircle } from 'lucide-react';
 
 interface StatusBarProps {
   onToggleTerminal: () => void;
+  problemCount?: number;
+  language?: string;
+  workspaceName?: string;
 }
 
-export function StatusBar({ onToggleTerminal }: StatusBarProps) {
+export function StatusBar({
+  onToggleTerminal,
+  problemCount = 0,
+  language = 'TypeScript',
+  workspaceName = 'lord',
+}: StatusBarProps) {
   return (
     <div
       className="flex items-center justify-between h-6 bg-header border-t border-border px-3 text-ui-xs text-foreground-subtle shrink-0 select-none"
@@ -20,11 +28,20 @@ export function StatusBar({ onToggleTerminal }: StatusBarProps) {
       <div className="flex items-center gap-3">
         <span className="flex items-center gap-1 text-brand font-semibold">
           <GitBranch size={11} />
-          main
+          {workspaceName} (main)
         </span>
         <span className="flex items-center gap-1">
-          <CheckCircle2 size={11} className="text-success" />
-          No problems
+          {problemCount > 0 ? (
+            <>
+              <AlertCircle size={11} className="text-warning" />
+              <span className="text-warning">{problemCount} problems</span>
+            </>
+          ) : (
+            <>
+              <CheckCircle2 size={11} className="text-success" />
+              No problems
+            </>
+          )}
         </span>
       </div>
 
@@ -49,7 +66,7 @@ export function StatusBar({ onToggleTerminal }: StatusBarProps) {
           <TerminalSquare size={11} />
           Terminal
         </button>
-        <span>TypeScript</span>
+        <span>{language}</span>
         <span>UTF-8</span>
         <span>LF</span>
       </div>

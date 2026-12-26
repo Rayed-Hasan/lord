@@ -2,7 +2,9 @@
 // Hosts the agent runtime, MCP hub and shell command execution in the main
 // process and exposes them to the renderer over a typed IPC bridge.
 
-import { app, BrowserWindow, ipcMain, shell, Menu } from 'electron';
+import { app, BrowserWindow, ipcMain, shell, Menu, dialog } from 'electron';
+import { createServer, type Server } from 'http';
+import { existsSync } from 'fs';
 import { join, resolve } from 'path';
 import { autoUpdater } from 'electron-updater';
 import {
@@ -25,6 +27,38 @@ const isMac = process.platform === 'darwin';
 
 let mainWindow: BrowserWindow | null = null;
 let runtime: AgentRuntime | null = null;
+let embeddedServer: Server | null = null;
+let activeWorkspaceRoot: string = process.cwd();
+
+async function startEmbeddedRendererServer(rendererDir: string): Promise<string> {
+  const nextModulePath = require.resolve('next', { paths: [rendererDir, process.cwd()] });
+  const nextFactory = require(nextModulePath) as (opts: {
+    dev: boolean;
+    dir: string;
+    hostname: string;
+    port: number;
+  }) => {
+    prepare: () => Promise<void>;
+    getRequestHandler: () => (req: unknown, res: unknown) => Promise<void>;
+  };
+
+  const nextApp = nextFactory({ dev: false, dir: rendererDir, hostname: '127.0.0.1', port: 0 });
+  await nextApp.prepare();
+  const handle = nextApp.getRequestHandler();
+
+  return new Promise((resolveUrl, rejectUrl) => {
+    const server = createServer((req, res) => {
+      void handle(req, res);
+    });
+    server.on('error', rejectUrl);
+    server.listen(0, '127.0.0.1', () => {
+      embeddedServer = server;
+      const addr = server.address();
+      const port = typeof addr === 'object' && addr ? addr.port : 3000;
+      resolveUrl(`http://127.0.0.1:${port}`);
+    });
+  });
+}
 
 function getRuntime(): AgentRuntime {
   if (!runtime) {
@@ -50,11 +84,18 @@ function createWindow(): void {
     },
   });
 
-  // Load the IDE renderer
+  // Load the IDE renderer (embedded Next.js server in production so /api/* routes work standalone)
   if (isDev) {
     void mainWindow.loadURL('http://localhost:3000');
   } else {
-    void mainWindow.loadFile(join(__dirname, '../renderer/index.html'));
+    const rendererDir = join(__dirname, '../renderer');
+    if (existsSync(join(rendererDir, '.next'))) {
+      startEmbeddedRendererServer(rendererDir)
+        .then((url) => mainWindow?.loadURL(url))
+        .catch(() => mainWindow?.loadFile(join(rendererDir, 'index.html')));
+    } else {
+      void mainWindow.loadFile(join(rendererDir, 'index.html'));
+    }
   }
 
   mainWindow.once('ready-to-show', () => {
@@ -159,13 +200,24 @@ app.on('window-all-closed', () => {
 });
 
 app.on('before-quit', () => {
+  embeddedServer?.close();
   void runtime?.dispose();
 });
 
-// ─── Basic IPC ────────────────────────────────────────────────────────────────
+// ─── Basic & Workspace IPC ────────────────────────────────────────────────────
 
 ipcMain.handle('lord:get-platform', () => process.platform);
 ipcMain.handle('lord:get-version', () => app.getVersion());
+ipcMain.handle('lord:workspace:get', () => activeWorkspaceRoot);
+ipcMain.handle('lord:workspace:open-folder', async () => {
+  const win = mainWindow;
+  const result = win
+    ? await dialog.showOpenDialog(win, { properties: ['openDirectory'] })
+    : await dialog.showOpenDialog({ properties: ['openDirectory'] });
+  if (result.canceled || result.filePaths.length === 0) return null;
+  activeWorkspaceRoot = resolve(result.filePaths[0]!);
+  return activeWorkspaceRoot;
+});
 ipcMain.handle('lord:open-external', (_event, url: string) => {
   if (typeof url === 'string' && /^https?:\/\//.test(url)) {
     return shell.openExternal(url);

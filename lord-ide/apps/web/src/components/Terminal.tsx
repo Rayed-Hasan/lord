@@ -5,8 +5,12 @@
 import React, { useRef, useEffect, useState } from 'react';
 import { X, Maximize2, Plus } from 'lucide-react';
 
+import type { EditorDiagnostic } from './EditorArea';
+
 interface TerminalProps {
   onClose: () => void;
+  workspaceRoot?: string;
+  problems?: EditorDiagnostic[];
 }
 
 interface TerminalLine {
@@ -21,7 +25,7 @@ const WELCOME_LINES: TerminalLine[] = [
   { type: 'output', content: '' },
 ];
 
-export function Terminal({ onClose }: TerminalProps) {
+export function Terminal({ onClose, workspaceRoot, problems = [] }: TerminalProps) {
   const [lines, setLines] = useState<TerminalLine[]>(WELCOME_LINES);
   const [input, setInput] = useState('');
   const bottomRef = useRef<HTMLDivElement>(null);
@@ -124,7 +128,7 @@ export function Terminal({ onClose }: TerminalProps) {
       const res = await fetch('/api/terminal', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ command }),
+        body: JSON.stringify({ command, ...(workspaceRoot ? { root: workspaceRoot } : {}) }),
       });
       const data = (await res.json()) as { ok: boolean; stdout?: string; stderr?: string; exitCode?: number; error?: string };
       const outLines: TerminalLine[] = [];
@@ -155,7 +159,7 @@ export function Terminal({ onClose }: TerminalProps) {
       <div className="flex items-center justify-between px-3 h-8 bg-header border-b border-border shrink-0 select-none">
         <div className="flex items-center gap-4">
           {([
-            ['problems', 'Problems'],
+            ['problems', `Problems${problems.length > 0 ? ` (${problems.length})` : ''}`],
             ['output', 'Output'],
             ['debug', 'Debug Console'],
             ['terminal', 'Terminal'],
@@ -240,9 +244,28 @@ export function Terminal({ onClose }: TerminalProps) {
             <span>LORD IDE Web (Next.js)</span>
           </div>
         </div>
+      ) : activeBottomTab === 'problems' ? (
+        <div className="flex-1 overflow-y-auto p-2 text-ui-xs">
+          {problems.length === 0 ? (
+            <div className="p-2 text-foreground-subtle">No problems have been detected in the workspace.</div>
+          ) : (
+            problems.map((p, idx) => (
+              <div key={`${p.file}-${p.startLineNumber}-${idx}`} className="flex items-center justify-between px-2 py-1 border-b border-border/50 hover:bg-surface-hover">
+                <div className="flex items-center gap-2 truncate">
+                  <span className={p.severity === 'error' ? 'text-destructive font-semibold' : 'text-warning font-semibold'}>
+                    {p.severity.toUpperCase()}
+                  </span>
+                  <span className="text-foreground truncate">{p.message}</span>
+                </div>
+                <span className="text-foreground-subtle font-mono shrink-0 ml-2">
+                  {p.file}:{p.startLineNumber}:{p.startColumn}
+                </span>
+              </div>
+            ))
+          )}
+        </div>
       ) : (
         <div className="flex-1 overflow-y-auto p-3 text-ui-xs text-foreground-subtle">
-          {activeBottomTab === 'problems' && 'No problems have been detected in the workspace.'}
           {activeBottomTab === 'output' && 'LORD IDE runtime, MCP Hub, and DevOps logs appear here.'}
           {activeBottomTab === 'debug' && 'Debug Console ready. Start a debug or test run to inspect evaluation.'}
         </div>

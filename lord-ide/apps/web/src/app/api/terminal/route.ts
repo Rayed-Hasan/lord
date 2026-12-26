@@ -4,22 +4,23 @@
 import { resolve } from 'path';
 import { runCommand } from '@lord/testing';
 
-const WORKSPACE_ROOT = resolve(process.cwd(), '../..');
+const DEFAULT_WORKSPACE_ROOT = resolve(process.cwd(), '../..');
 
 export async function POST(request: Request) {
   try {
-    const body = (await request.json()) as { command?: string };
+    const body = (await request.json()) as { command?: string; root?: string };
     const cmd = (body.command ?? '').trim();
     if (!cmd) {
       return Response.json({ ok: false, error: 'Empty command' }, { status: 400 });
     }
 
+    const cwd = body.root?.trim() ? resolve(body.root.trim()) : DEFAULT_WORKSPACE_ROOT;
     const isWin = process.platform === 'win32';
     const shellBin = isWin ? 'powershell.exe' : 'sh';
     const shellArgs = isWin ? ['-NoProfile', '-Command', cmd] : ['-lc', cmd];
 
     const res = await runCommand(shellBin, shellArgs, {
-      cwd: WORKSPACE_ROOT,
+      cwd,
       timeoutMs: 60_000,
     });
 

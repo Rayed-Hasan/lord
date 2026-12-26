@@ -42,6 +42,7 @@
       "dist/**/*",
       "renderer/**/*"
     ],
+    "icon": "resources/icon.png",
     "extraResources": [
       {
         "from": "../../packages/extensions/skills",

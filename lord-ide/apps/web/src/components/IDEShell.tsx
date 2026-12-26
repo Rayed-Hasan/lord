@@ -16,7 +16,7 @@ import {
 } from 'lucide-react';
 import { ActivityBar, type SidebarPanel } from './ActivityBar';
 import { Sidebar } from './Sidebar';
-import { EditorArea, type EditorTab } from './EditorArea';
+import { EditorArea, type EditorDiagnostic, type EditorTab } from './EditorArea';
 import { AgentSidebar } from './AgentSidebar';
 import { StatusBar } from './StatusBar';
 import { Terminal } from './Terminal';
@@ -63,6 +63,33 @@ export function IDEShell() {
   const [commandQuery, setCommandQuery] = useState('');
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settings, setSettings] = useState<IdeSettings>(() => loadIdeSettings());
+  const [workspaceRoot, setWorkspaceRoot] = useState<string>('');
+  const [workspaceName, setWorkspaceName] = useState<string>('lord');
+  const [diagnosticsByFile, setDiagnosticsByFile] = useState<Record<string, EditorDiagnostic[]>>({});
+  const [openFolderModal, setOpenFolderModal] = useState(false);
+  const [folderInput, setFolderInput] = useState('');
+
+  const handleOpenFolder = useCallback(async () => {
+    const lordApi = (window as unknown as { lord?: { workspaceOpenFolder?: () => Promise<string | null> } }).lord;
+    if (lordApi?.workspaceOpenFolder) {
+      const chosen = await lordApi.workspaceOpenFolder();
+      if (chosen) {
+        setWorkspaceRoot(chosen);
+        setWorkspaceName(chosen.split(/[\\/]/).filter(Boolean).pop() ?? chosen);
+        setTabs([]);
+        setActiveTabId('');
+      }
+      return;
+    }
+    setFolderInput(workspaceRoot);
+    setOpenFolderModal(true);
+  }, [workspaceRoot]);
+
+  const handleDiagnosticsChange = useCallback((file: string, list: EditorDiagnostic[]) => {
+    setDiagnosticsByFile((prev) => ({ ...prev, [file]: list }));
+  }, []);
+
+  const allProblems = Object.values(diagnosticsByFile).flat();
 
   const openFile = useCallback(async (filePath: string) => {
     const existing = tabs.find((t) => t.path === filePath);
@@ -71,7 +98,8 @@ export function IDEShell() {
       return;
     }
     try {
-      const res = await fetch(`/api/files?file=${encodeURIComponent(filePath)}`);
+      const rootQs = workspaceRoot ? `&root=${encodeURIComponent(workspaceRoot)}` : '';
+      const res = await fetch(`/api/files?file=${encodeURIComponent(filePath)}${rootQs}`);
       const data = (await res.json()) as {
         ok: boolean;
         path?: string;
@@ -93,7 +121,7 @@ export function IDEShell() {
     } catch {
       // ignore read errors
     }
-  }, [tabs]);
+  }, [tabs, workspaceRoot]);
 
   const saveTab = useCallback(async (id: string) => {
     const tab = tabs.find((t) => t.id === id);
@@ -101,10 +129,14 @@ export function IDEShell() {
     await fetch('/api/files', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ file: tab.path, content: tab.content }),
+      body: JSON.stringify({
+        file: tab.path,
+        content: tab.content,
+        ...(workspaceRoot ? { root: workspaceRoot } : {}),
+      }),
     });
     setTabs((prev) => prev.map((t) => (t.id === id ? { ...t, dirty: false } : t)));
-  }, [tabs]);
+  }, [tabs, workspaceRoot]);
 
   const closeTab = (id: string) => {
     setTabs((prev) => {
@@ -203,6 +235,7 @@ export function IDEShell() {
           setActiveTabId(id);
         },
       },
+      { label: 'Open Folder…', shortcut: 'Ctrl+O', onClick: () => void handleOpenFolder() },
       { label: 'Open File by Path…', shortcut: 'Ctrl+P', onClick: () => setQuickOpenVisible(true) },
       { label: 'Save Active File', shortcut: 'Ctrl+S', onClick: () => void saveTab(activeTabId) },
       { label: 'Settings & BYOA…', shortcut: 'Ctrl+,', onClick: () => setSettingsOpen(true) },
@@ -306,7 +339,7 @@ export function IDEShell() {
             className="flex-1 flex items-center justify-center gap-2 h-6 bg-input border border-input-border hover:border-input-border-hover rounded-md px-3 text-ui-xs text-foreground-subtle"
           >
             <Search size={12} />
-            <span>lord — Open File (Ctrl+P)</span>
+            <span>{workspaceName} — Open File (Ctrl+P)</span>
           </button>
         </div>
 
@@ -350,10 +383,13 @@ export function IDEShell() {
             <div style={{ width: `${leftWidth}px` }} className="shrink-0 h-full min-h-0">
               <Sidebar
                 panel={activeSidebarPanel}
+                workspaceRoot={workspaceRoot || undefined}
+                workspaceName={workspaceName}
                 activeFilePath={activeTab?.path}
                 activeFileContent={activeTab?.content}
                 activeFileLanguage={activeTab?.language}
                 onOpenFile={(path) => void openFile(path)}
+                onOpenFolder={() => void handleOpenFolder()}
               />
             </div>
             <div
@@ -369,10 +405,12 @@ export function IDEShell() {
             tabs={tabs}
             activeTabId={activeTabId}
             fontSize={settings.fontSize}
+            workspaceName={workspaceName}
             onSelectTab={setActiveTabId}
             onCloseTab={closeTab}
             onChangeContent={changeTabContent}
             onSaveTab={(id) => void saveTab(id)}
+            onDiagnosticsChange={handleDiagnosticsChange}
           />
           {terminalOpen && (
             <>
@@ -382,7 +420,11 @@ export function IDEShell() {
                 title="Drag to resize bottom panel"
               />
               <div style={{ height: `${bottomHeight}px` }} className="shrink-0 min-h-0">
-                <Terminal onClose={() => setTerminalOpen(false)} />
+                <Terminal
+                  onClose={() => setTerminalOpen(false)}
+                  workspaceRoot={workspaceRoot || undefined}
+                  problems={allProblems}
+                />
               </div>
             </>
           )}
@@ -396,13 +438,58 @@ export function IDEShell() {
               title="Drag to resize agent panel"
             />
             <div style={{ width: `${rightWidth}px` }} className="shrink-0 h-full min-h-0">
-              <AgentSidebar onClose={() => setAgentSidebarOpen(false)} />
+              <AgentSidebar
+                onClose={() => setAgentSidebarOpen(false)}
+                onOpenSettings={() => setSettingsOpen(true)}
+                settings={settings}
+                workspaceRoot={workspaceRoot || undefined}
+                activeFilePath={activeTab?.path}
+              />
             </div>
           </>
         )}
       </div>
 
-      <StatusBar onToggleTerminal={() => setTerminalOpen((v) => !v)} />
+      <StatusBar
+        onToggleTerminal={() => setTerminalOpen((v) => !v)}
+        problemCount={allProblems.length}
+        language={activeTab?.language ?? 'TypeScript'}
+        workspaceName={workspaceName}
+      />
+
+      {/* Open Folder modal (web fallback when not in Electron) */}
+      {openFolderModal && (
+        <div
+          className="fixed inset-0 bg-black/40 flex items-start justify-center pt-14 z-50"
+          onClick={() => setOpenFolderModal(false)}
+        >
+          <form
+            onClick={(e) => e.stopPropagation()}
+            onSubmit={(e) => {
+              e.preventDefault();
+              const trimmed = folderInput.trim();
+              if (trimmed) {
+                setWorkspaceRoot(trimmed);
+                setWorkspaceName(trimmed.split(/[\\/]/).filter(Boolean).pop() ?? trimmed);
+                setTabs([]);
+                setActiveTabId('');
+              }
+              setOpenFolderModal(false);
+            }}
+            className="w-full max-w-lg bg-popover border border-popover-border rounded-lg shadow-2xl p-3 flex flex-col gap-2"
+          >
+            <span className="text-ui-xs font-semibold text-foreground">Open Workspace Folder</span>
+            <input
+              autoFocus
+              type="text"
+              value={folderInput}
+              onChange={(e) => setFolderInput(e.target.value)}
+              placeholder="Absolute path to project folder…"
+              className="w-full bg-input border border-input-border-focused rounded px-3 py-1.5 text-ui-sm text-foreground outline-none"
+            />
+          </form>
+        </div>
+      )}
 
       {/* Quick Open modal (Ctrl+P) */}
       {quickOpenVisible && (

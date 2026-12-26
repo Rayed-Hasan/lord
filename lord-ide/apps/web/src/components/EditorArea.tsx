@@ -18,24 +18,36 @@ export interface EditorTab {
   dirty: boolean;
 }
 
+export interface EditorDiagnostic {
+  file: string;
+  message: string;
+  severity: 'error' | 'warning' | 'info';
+  startLineNumber: number;
+  startColumn: number;
+}
+
 interface EditorAreaProps {
   tabs: EditorTab[];
   activeTabId: string;
   fontSize?: number;
+  workspaceName?: string;
   onSelectTab: (id: string) => void;
   onCloseTab: (id: string) => void;
   onChangeContent: (id: string, value: string) => void;
   onSaveTab: (id: string) => void;
+  onDiagnosticsChange?: (file: string, diagnostics: EditorDiagnostic[]) => void;
 }
 
 export function EditorArea({
   tabs,
   activeTabId,
   fontSize = 13,
+  workspaceName = 'lord',
   onSelectTab,
   onCloseTab,
   onChangeContent,
   onSaveTab,
+  onDiagnosticsChange,
 }: EditorAreaProps) {
   const activeTab = tabs.find((t) => t.id === activeTabId) ?? tabs[0];
   const [quickEditOpen, setQuickEditOpen] = useState(false);
@@ -144,7 +156,7 @@ export function EditorArea({
       {activeTab && (
         <div className="flex items-center justify-between px-3 h-6 bg-background border-b border-border text-ui-xs text-foreground-subtle shrink-0 select-none overflow-hidden">
           <div className="flex items-center gap-1 overflow-hidden">
-            <span className="text-foreground-subtlest">lord</span>
+            <span className="text-foreground-subtlest">{workspaceName}</span>
             {breadcrumbs.map((part, idx) => (
               <React.Fragment key={idx}>
                 <ChevronRight size={11} className="text-foreground-subtlest shrink-0" />
@@ -244,9 +256,38 @@ export function EditorArea({
             <MonacoEditorLazy
               key={activeTab.id}
               height="100%"
+              path={activeTab.path ?? activeTab.label}
               language={activeTab.language}
               value={activeTab.content}
               theme="vs-dark"
+              beforeMount={(monaco) => {
+                monaco.languages.typescript.typescriptDefaults.setCompilerOptions({
+                  target: monaco.languages.typescript.ScriptTarget.ESNext,
+                  module: monaco.languages.typescript.ModuleKind.ESNext,
+                  moduleResolution: monaco.languages.typescript.ModuleResolutionKind.NodeJs,
+                  jsx: monaco.languages.typescript.JsxEmit.ReactJSX,
+                  allowNonTsExtensions: true,
+                  strict: true,
+                  noEmit: true,
+                });
+                monaco.languages.typescript.javascriptDefaults.setCompilerOptions({
+                  target: monaco.languages.typescript.ScriptTarget.ESNext,
+                  allowNonTsExtensions: true,
+                  checkJs: true,
+                });
+              }}
+              onValidate={(markers) => {
+                if (!onDiagnosticsChange || !activeTab) return;
+                const file = activeTab.path ?? activeTab.label;
+                const mapped: EditorDiagnostic[] = markers.map((m) => ({
+                  file,
+                  message: m.message,
+                  severity: m.severity >= 8 ? 'error' : m.severity >= 4 ? 'warning' : 'info',
+                  startLineNumber: m.startLineNumber,
+                  startColumn: m.startColumn,
+                }));
+                onDiagnosticsChange(file, mapped);
+              }}
               onChange={(val) => onChangeContent(activeTab.id, val ?? '')}
               options={{
                 fontSize,

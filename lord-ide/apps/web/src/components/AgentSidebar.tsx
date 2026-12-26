@@ -6,9 +6,10 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import {
   X, Plus, ChevronDown, Send, Loader2, Sparkles, Layers,
-  Code2, FlaskConical, Server, Globe, Zap, Settings, Copy, Check
+  Code2, FlaskConical, Server, Globe, Zap, Settings, Copy, Check, Paperclip
 } from 'lucide-react';
 import { AGENT_PALETTE, PALETTE_INK } from '@lord/ui';
+import type { IdeSettings } from './SettingsModal';
 
 // ─── Types (inline for the web app layer) ─────────────────────────────────────
 
@@ -96,9 +97,19 @@ function generateId() {
 
 interface AgentSidebarProps {
   onClose: () => void;
+  onOpenSettings?: () => void;
+  settings?: IdeSettings;
+  workspaceRoot?: string;
+  activeFilePath?: string;
 }
 
-export function AgentSidebar({ onClose }: AgentSidebarProps) {
+export function AgentSidebar({
+  onClose,
+  onOpenSettings,
+  settings,
+  workspaceRoot,
+  activeFilePath,
+}: AgentSidebarProps) {
   const [sessions, setSessions] = useState<AgentSession[]>([
     { id: 'default', agentType: 'code', label: 'Code', messages: [] },
   ]);
@@ -108,6 +119,7 @@ export function AgentSidebar({ onClose }: AgentSidebarProps) {
   const [streamingContent, setStreamingContent] = useState('');
   const [showAgentPicker, setShowAgentPicker] = useState(false);
   const [showSkills, setShowSkills] = useState(false);
+  const [attachActiveFile, setAttachActiveFile] = useState(true);
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
@@ -145,6 +157,26 @@ export function AgentSidebar({ onClose }: AgentSidebarProps) {
       setStreamingContent('');
 
       try {
+        const providerConfig = settings
+          ? {
+              provider: settings.provider,
+              model:
+                settings.provider === 'lord-free'
+                  ? 'lord-v1'
+                  : settings.provider === 'ollama'
+                    ? 'llama3.2'
+                    : settings.provider === 'anthropic'
+                      ? 'claude-3-7-sonnet-latest'
+                      : settings.provider === 'openai'
+                        ? 'gpt-4o'
+                        : settings.provider === 'google'
+                          ? 'gemini-2.5-flash'
+                          : 'llama-3.3-70b-versatile',
+              ...(settings.apiKey ? { apiKey: settings.apiKey } : {}),
+              ...(settings.provider === 'ollama' && settings.ollamaUrl ? { baseUrl: settings.ollamaUrl } : {}),
+            }
+          : undefined;
+
         const res = await fetch('/api/agent', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -153,6 +185,11 @@ export function AgentSidebar({ onClose }: AgentSidebarProps) {
             agentType: activeSession.agentType,
             message: userMessage,
             skill,
+            ...(providerConfig ? { providerConfig } : {}),
+            ...(workspaceRoot ? { workspaceRoot } : {}),
+            ...(attachActiveFile && activeFilePath
+              ? { activeFilePath, contextFiles: [activeFilePath] }
+              : {}),
           }),
         });
 
@@ -241,7 +278,7 @@ export function AgentSidebar({ onClose }: AgentSidebarProps) {
         setIsStreaming(false);
       }
     },
-    [activeSession.agentType],
+    [activeSession.agentType, activeFilePath, attachActiveFile, settings, workspaceRoot],
   );
 
   const handleSend = async () => {
@@ -302,7 +339,8 @@ export function AgentSidebar({ onClose }: AgentSidebarProps) {
         </div>
         <div className="flex items-center gap-1">
           <button
-            title="Settings"
+            onClick={onOpenSettings}
+            title="Agent & BYOA Settings"
             className="text-foreground-subtle hover:text-foreground p-1 transition-colors"
             aria-label="Agent settings"
           >
@@ -467,21 +505,37 @@ export function AgentSidebar({ onClose }: AgentSidebarProps) {
         <div ref={messagesEndRef} />
       </div>
 
-      {/* Skills bar */}
+      {/* Skills & @file Context bar */}
       <div className="px-3 py-1.5 border-t border-border shrink-0">
-        <button
-          onClick={() => setShowSkills((v) => !v)}
-          className="flex items-center gap-1 text-ui-xs text-foreground-subtle hover:text-foreground transition-colors"
-          aria-expanded={showSkills}
-          aria-label="Toggle skills panel"
-        >
-          <Zap size={10} style={{ color: meta.color }} />
-          Skills
-          <ChevronDown
-            size={9}
-            className={`transition-transform ${showSkills ? 'rotate-180' : ''}`}
-          />
-        </button>
+        <div className="flex items-center justify-between gap-2">
+          <button
+            onClick={() => setShowSkills((v) => !v)}
+            className="flex items-center gap-1 text-ui-xs text-foreground-subtle hover:text-foreground transition-colors"
+            aria-expanded={showSkills}
+            aria-label="Toggle skills panel"
+          >
+            <Zap size={10} style={{ color: meta.color }} />
+            Skills
+            <ChevronDown
+              size={9}
+              className={`transition-transform ${showSkills ? 'rotate-180' : ''}`}
+            />
+          </button>
+          {activeFilePath && (
+            <button
+              onClick={() => setAttachActiveFile((v) => !v)}
+              className={`flex items-center gap-1 px-1.5 py-0.5 rounded text-[11px] border transition-colors truncate max-w-[160px] ${
+                attachActiveFile
+                  ? 'bg-brand/15 border-brand text-brand'
+                  : 'bg-surface border-border text-foreground-subtle'
+              }`}
+              title="Attach active file as @file context"
+            >
+              <Paperclip size={10} className="shrink-0" />
+              <span className="truncate">@{activeFilePath.split('/').pop()}</span>
+            </button>
+          )}
+        </div>
 
         {showSkills && (
           <div className="flex flex-wrap gap-1 mt-2">
