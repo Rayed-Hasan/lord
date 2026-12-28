@@ -69,6 +69,50 @@ export function EditorArea({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [activeTab, onSaveTab]);
 
+  useEffect(() => {
+    if (!activeTab?.path || !onDiagnosticsChange) return;
+    if (['typescript', 'javascript', 'markdown', 'json', 'plaintext'].includes(activeTab.language)) return;
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      try {
+        const res = await fetch('/api/lsp', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            action: 'didChange',
+            language: activeTab.language,
+            filePath: activeTab.path,
+            content: activeTab.content,
+          }),
+        });
+        const data = (await res.json()) as {
+          ok?: boolean;
+          available?: boolean;
+          diagnostics?: Array<{
+            message: string;
+            severity?: number;
+            range: { start: { line: number; character: number } };
+          }>;
+        };
+        if (cancelled || !data.ok || !data.available) return;
+        const mapped: EditorDiagnostic[] = (data.diagnostics ?? []).map((d) => ({
+          file: activeTab.path!,
+          message: d.message,
+          severity: d.severity === 1 ? 'error' : d.severity === 2 ? 'warning' : 'info',
+          startLineNumber: d.range.start.line + 1,
+          startColumn: d.range.start.character + 1,
+        }));
+        onDiagnosticsChange(activeTab.path!, mapped);
+      } catch {
+        // ignore if LSP unavailable
+      }
+    }, 450);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [activeTab?.path, activeTab?.language, activeTab?.content, onDiagnosticsChange]);
+
   const runQuickEdit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!activeTab || !quickEditPrompt.trim()) return;
@@ -79,11 +123,39 @@ export function EditorArea({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           agentType: 'code',
+          activeFilePath: activeTab.path,
           message: `Edit the following ${activeTab.language} file (${activeTab.label}) according to this instruction: "${quickEditPrompt.trim()}". Prefer Void Fast Apply <<<<<<< ORIGINAL / ======= / >>>>>>> UPDATED blocks, or return the updated file in a fenced code block.\n\n\`\`\`${activeTab.language}\n${activeTab.content}\n\`\`\``,
         }),
       });
-      const data = (await res.json()) as { reply?: string };
-      const reply = data.reply ?? '';
+      if (!res.ok || !res.body) {
+        throw new Error(`Agent API error: ${res.status}`);
+      }
+
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
+      let reply = '';
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const parts = buffer.split('\n\n');
+        buffer = parts.pop() ?? '';
+        for (const part of parts) {
+          const eventLine = part.split('\n').find((l) => l.startsWith('event: '));
+          const dataLine = part.split('\n').find((l) => l.startsWith('data: '));
+          if (!eventLine || !dataLine) continue;
+          const event = eventLine.slice(7);
+          const data = JSON.parse(dataLine.slice(6)) as Record<string, unknown>;
+          if (event === 'delta' && typeof data.delta === 'string') {
+            reply += data.delta;
+          } else if (event === 'error' && typeof data.message === 'string') {
+            throw new Error(data.message);
+          }
+        }
+      }
+
       const applyRes = await fetch('/api/apply', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },

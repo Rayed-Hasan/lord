@@ -4,14 +4,13 @@
 
 import { readdir, readFile, stat } from 'fs/promises';
 import { join, relative, resolve } from 'path';
-import { rustSearchWorkspace } from '@lord/core';
+import { resolvePathInsideRoot, rustSearchWorkspace, validateWorkspaceRoot } from '@lord/core';
 import { runCommand } from '@lord/testing';
 
 const DEFAULT_WORKSPACE_ROOT = resolve(process.cwd(), '../..');
 
 function resolveWorkspaceRoot(rootParam: string | null | undefined): string {
-  if (!rootParam || !rootParam.trim()) return DEFAULT_WORKSPACE_ROOT;
-  return resolve(rootParam.trim());
+  return validateWorkspaceRoot(rootParam, DEFAULT_WORKSPACE_ROOT);
 }
 const IGNORED_DIRS = new Set([
   'node_modules',
@@ -107,7 +106,8 @@ export async function GET(request: Request) {
 
     if (action === 'gitDiff') {
       const file = searchParams.get('file');
-      const args = file ? ['diff', '--', file] : ['diff'];
+      const safeFile = file ? resolvePathInsideRoot(workspaceRoot, file) : null;
+      const args = safeFile ? ['diff', '--', safeFile] : ['diff'];
       const diffRes = await runCommand('git', args, { cwd: workspaceRoot, timeoutMs: 5000 });
       return Response.json({ ok: true, diff: diffRes.stdout });
     }
@@ -132,13 +132,15 @@ export async function POST(request: Request) {
     const workspaceRoot = resolveWorkspaceRoot(body.root);
 
     if (body.action === 'gitStage') {
-      const args = body.file ? ['add', '--', body.file] : ['add', '-A'];
+      const safeFile = body.file ? resolvePathInsideRoot(workspaceRoot, body.file) : null;
+      const args = safeFile ? ['add', '--', safeFile] : ['add', '-A'];
       const res = await runCommand('git', args, { cwd: workspaceRoot, timeoutMs: 8000 });
       return Response.json({ ok: res.exitCode === 0, stdout: res.stdout, stderr: res.stderr });
     }
 
     if (body.action === 'gitUnstage') {
-      const args = body.file ? ['reset', 'HEAD', '--', body.file] : ['reset', 'HEAD'];
+      const safeFile = body.file ? resolvePathInsideRoot(workspaceRoot, body.file) : null;
+      const args = safeFile ? ['reset', 'HEAD', '--', safeFile] : ['reset', 'HEAD'];
       const res = await runCommand('git', args, { cwd: workspaceRoot, timeoutMs: 8000 });
       return Response.json({ ok: res.exitCode === 0, stdout: res.stdout, stderr: res.stderr });
     }

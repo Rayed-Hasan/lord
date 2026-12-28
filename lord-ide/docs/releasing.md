@@ -1,53 +1,36 @@
-# Releasing LORD IDE
+# Release packaging
 
-## One command, per platform
+The repository has Electron Builder targets for Windows, macOS, and Linux. The scripts are packaging machinery; a successful package build still needs installation and acceptance checks on a clean machine for each platform.
 
-```bash
-# Current platform
-pnpm release
+## Package commands
 
-# Force a platform
-pnpm release:win     # NSIS installer + zip + msi
-pnpm release:mac     # dmg (arm64 + x64) + zip
-pnpm release:linux   # AppImage + deb + rpm
-```
-
-What it does:
-
-1. **Builds the claw binary** (`scripts/build-claw.mjs --release`) and stages
-   it into `apps/desktop/resources/bin/` (skipped with `--skip-claw`).
-2. **Builds all packages** and the web renderer (`pnpm build:packages && pnpm build:web`).
-3. **Packages the desktop app** with electron-builder into `apps/desktop/release/`
-   and writes a `release-manifest.json` for the website's download endpoints.
-
-Options: `--publish=onTagOrDraft` to publish to GitHub Releases when
-`GH_TOKEN` is set, `--skip-claw` for fast iteration.
-
-## Versioning
-
-Uses [Changesets](https://github.com/changesets/changesets):
+From `lord-ide/`:
 
 ```bash
-pnpm changeset            # declare a change
-pnpm version-packages     # bump versions + changelogs
-git tag vX.Y.Z && git push --tags   # triggers the Release workflow
+pnpm release:win
+pnpm release:mac
+pnpm release:linux
 ```
 
-## CI
+The root release script prepares the desktop renderer with `scripts/build-desktop.mjs`, then invokes Electron Builder for the selected platform. `build-desktop.mjs` expects a previously built `apps/web/.next` or `apps/web/out` directory. Build packages and the web renderer before packaging when they are not already present:
 
-- **ci.yml** — every push/PR: install → build → typecheck → lint → unit
-  tests → web build → website build, on Ubuntu, Windows and macOS.
-- **release.yml** — on tag push: full per-platform packaging with artifact upload.
-- **claw.yml** — builds and tests the claw Rust workspace when it changes.
+```bash
+pnpm build:packages
+pnpm build:web
+pnpm release:win
+```
 
-## Code signing (production)
+The default output directory is `apps/desktop/release/`. Exact artifacts depend on the Electron Builder configuration in `apps/desktop/package.json` and the host/build environment.
 
-Set these before shipping signed builds:
+## Important script limits
 
-| Platform | Env vars |
-|---|---|
-| Windows | `CSC_LINK`, `CSC_KEY_PASSWORD` (EV code signing cert) |
-| macOS | `CSC_LINK`, `CSC_KEY_PASSWORD`, `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, `APPLE_TEAM_ID` |
-| Linux | (no signing required) |
+- `scripts/release.mjs` accepts a target platform and `--skipRenderer`. Its `--publish` option currently does not invoke a publishing command; use the configured CI release workflow for publication.
+- The release script does not itself establish that the Rust `claw` executable is present in the packaged resources.
+- The release helper runs the selected packaging target from the current host. Cross-platform artifacts should be produced by the matching CI runner rather than assumed to build correctly from another OS.
+- Website download links are not proof that the matching artifacts exist or have passed installation tests.
 
-Unsigned builds work fine but trigger SmartScreen/Gatekeeper warnings.
+## Acceptance checklist
+
+Before publishing, build and install each target artifact on a clean machine. Verify folder open, file save, provider setup, agent context and proposed-edit review, terminal, LSP availability, Git actions, and update behavior. Separately exercise Docker-dependent Testcontainers paths and the permission boundary for workspace and command execution.
+
+Code-signing settings are defined in `apps/desktop/package.json` and the relevant Electron Builder environment variables. This page does not claim current installers are signed or published.

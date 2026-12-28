@@ -1,9 +1,12 @@
 // LORD IDE Web — Agent API (SSE streaming)
 // POST /api/agent { sessionId?, agentType, message, skill?, provider? }
 
+import { resolve } from 'path';
 import { NextRequest } from 'next/server';
-import { AgentRuntime } from '@lord/agent-runtime';
-import type { AgentType, AIProvider, ProviderConfig } from '@lord/core';
+import { AgentRuntime, type ProposedWorkspaceEdit } from '@lord/agent-runtime';
+import { validateWorkspaceRoot, type AgentType, type AIProvider, type ProviderConfig } from '@lord/core';
+
+const DEFAULT_WORKSPACE_ROOT = resolve(process.cwd(), '../..');
 
 // One runtime per server process
 const runtime = new AgentRuntime();
@@ -54,20 +57,26 @@ export async function POST(req: NextRequest) {
       send('session', { sessionId: session.id, agentType: session.agentType });
 
       try {
+        const proposedEdits: ProposedWorkspaceEdit[] = [];
+        const safeRoot = validateWorkspaceRoot(body.workspaceRoot, DEFAULT_WORKSPACE_ROOT);
         const reply = await runtime.sendMessage(
           session.id,
           body.message,
           {
+            workspaceRoot: safeRoot,
             ...(body.skill ? { skill: body.skill } : {}),
-            ...(body.workspaceRoot ? { workspaceRoot: body.workspaceRoot } : {}),
             ...(body.activeFilePath ? { activeFilePath: body.activeFilePath } : {}),
             ...(body.contextFiles?.length ? { contextFiles: body.contextFiles } : {}),
+            onProposedEdit: (edit) => {
+              proposedEdits.push(edit);
+              send('proposed_edits', { edits: [edit] });
+            },
           },
           (chunk) => {
             if (chunk.delta) send('delta', { delta: chunk.delta });
           },
         );
-        send('done', { sessionId: session.id, messageId: reply.id });
+        send('done', { sessionId: session.id, messageId: reply.id, proposedEditCount: proposedEdits.length });
       } catch (err) {
         send('error', { message: err instanceof Error ? err.message : String(err) });
       } finally {

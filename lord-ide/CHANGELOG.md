@@ -7,6 +7,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Documentation
+- Rebased project, architecture, agent, MCP, testing, release, CLI, and planning docs on the current implementation, including workspace-agent tools, security boundaries, supported LSPs, and remaining lifecycle and packaging gaps.
+- Added the Rayed Council orchestration scope: ten-member roster, user-selected LLM routing, parallel task execution, shared context, tool-grant enforcement, safety, ML support, and acceptance criteria.
+
 ## [0.1.0] — 2025-09-14
 
 ### Added

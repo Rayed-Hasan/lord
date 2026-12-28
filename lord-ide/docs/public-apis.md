@@ -1,50 +1,21 @@
-# The Public API Registry
+# Public API registry
 
-LORD embeds the full [public-apis](https://github.com/public-apis/public-apis)
-dataset: **1,808 APIs across 52 categories**, searchable from the IDE, the
-CLI and the Research Agent.
+`@lord/public-apis` contains a local API dataset, search/filter utilities, and client-snippet generation. The web app exposes registry search through `/api/apis`; the runtime also exposes `searchPublicApis()` for callers.
 
-## Using it
-
-**In the IDE:** open the API panel (Globe icon in the activity bar). Search,
-filter by category, and click an entry to generate client code.
-
-**From the CLI:**
-```bash
-lord apis weather
-lord apis "currency exchange"
-lord apis --category Finance
-```
-
-**From the Research Agent:** ask "find me a free geocoding API" — the agent
-searches the registry, compares options, and generates integration code.
-
-## Generating client code
-
-The registry emits ready-to-paste clients for any API:
+## Search and snippets
 
 ```ts
 import { PublicAPIRegistry } from '@lord/public-apis';
 
 const registry = new PublicAPIRegistry();
-const [api] = registry.search('openweather');
-
-registry.generateClientSnippet(api, 'typescript'); // typed fetch client
-registry.generateClientSnippet(api, 'python');     // requests client
-registry.generateClientSnippet(api, 'curl');       // one-liner (auth-aware)
+const matches = registry.search('weather');
+const snippet = registry.generateClientSnippet(matches[0]!, 'typescript');
 ```
 
-Auth handling is automatic: snippets include `Authorization` headers only
-when the API actually needs a key.
+Supported snippet targets depend on the package implementation. Generated snippets are templates based on registry metadata and should be reviewed against the target API’s current documentation.
 
-## Updating the dataset
+## Boundaries
 
-The dataset is generated from the canonical public-apis README:
+The registry package and search route are implemented. The Research agent’s system prompt does not currently include an automatic registry tool call, and the CLI source does not expose the `lord apis` commands shown in older examples. Do not assume that every search result is live, current, or callable.
 
-```bash
-node scripts/generate-public-apis.mjs
-```
-
-Writes `packages/public-apis/src/data/apis.json` (name, description, auth,
-HTTPS, CORS, link, category per entry). Re-run it whenever upstream changes;
-the file is committed so builds never depend on the network.
+Dataset generation is handled by `scripts/generate-public-apis.mjs`; review the generated diff and upstream data source before updating the committed dataset.

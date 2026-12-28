@@ -16,10 +16,16 @@ import { SkillsRegistry } from '@lord/extensions';
 import { MCPHubManager, MCPConnectionPool } from '@lord/mcp-hub';
 import { PublicAPIRegistry } from '@lord/public-apis';
 import { createProvider, type LLMProvider, type StreamChunk } from './providers/index.js';
+import {
+  WorkspaceTools,
+  parseToolInvocations,
+  type ProposedWorkspaceEdit,
+} from './workspace-tools.js';
 
 export * from './agents/index.js';
 export * from './sidebar/index.js';
 export * from './byoa/index.js';
+export * from './workspace-tools.js';
 export { createProvider, LordFreeProvider } from './providers/index.js';
 export type { LLMProvider, StreamChunk } from './providers/index.js';
 
@@ -39,6 +45,10 @@ export interface AgentPromptOptions {
   contextFiles?: string[];
   /** Skill id to activate for this message (e.g. "spec-driven-development") */
   skill?: string;
+  /** Callback fired when an agent proposes a file edit for user review/apply. */
+  onProposedEdit?: (edit: ProposedWorkspaceEdit) => void;
+  /** Max tool-call loop iterations per user turn (default 4). */
+  maxToolIterations?: number;
 }
 
 /**
@@ -162,36 +172,69 @@ export class AgentRuntime {
     const session = this.activeSessions.get(sessionId);
     if (!session) throw new Error(`Session ${sessionId} not found.`);
 
+    const wsTools = options?.workspaceRoot ? new WorkspaceTools(options.workspaceRoot) : null;
+    const enrichedUserContent = await this.buildUserContent(userPrompt, options, wsTools);
     const userMessage: AgentMessage = {
       id: generateId(),
       role: 'user',
-      content: this.buildUserContent(userPrompt, options),
+      content: enrichedUserContent,
       timestamp: Date.now(),
     };
     session.messages.push(userMessage);
 
-    const systemPrompt = this.buildSystemPrompt(session.agentType, options?.skill);
-    let responseText: string;
+    const mcpTools = await this.mcpPool.listAllTools().catch(() => ({}));
+    const systemPrompt = this.buildSystemPrompt(session.agentType, options?.skill, {
+      hasWorkspace: Boolean(wsTools),
+      mcpTools,
+    });
 
-    try {
-      responseText = await this.streamWith(
-        session,
-        systemPrompt,
-        onChunk,
-      );
-    } catch (err) {
-      // Configured provider failed — degrade gracefully to the free provider
-      // (which itself has an offline mirror), and note the failure inline.
-      const note = `> ⚠️ Provider \`${session.provider}\` failed: ${errorMessage(err)}. Falling back to LORD Free.\n\n`;
-      const fallbackSession: AgentSession = { ...session, provider: 'lord-free' };
-      responseText = await this.streamWith(fallbackSession, systemPrompt, onChunk);
-      responseText = note + responseText;
+    const maxTurns = options?.maxToolIterations ?? 4;
+    let finalResponse = '';
+
+    for (let turn = 0; turn < maxTurns; turn++) {
+      let responseText: string;
+      try {
+        responseText = await this.streamWith(session, systemPrompt, onChunk);
+      } catch (err) {
+        const note = `> ⚠️ Provider \`${session.provider}\` failed: ${errorMessage(err)}. Falling back to LORD Free.\n\n`;
+        const fallbackSession: AgentSession = { ...session, provider: 'lord-free' };
+        responseText = note + (await this.streamWith(fallbackSession, systemPrompt, onChunk));
+      }
+
+      const invocations = parseToolInvocations(responseText);
+      if (invocations.length === 0) {
+        finalResponse = responseText;
+        break;
+      }
+
+      session.messages.push({
+        id: generateId(),
+        role: 'assistant',
+        content: responseText,
+        timestamp: Date.now(),
+        agentType: session.agentType,
+      });
+
+      const toolOutputs: string[] = [];
+      for (const call of invocations) {
+        const out = await this.executeToolCall(call.name, call.args, wsTools, options);
+        toolOutputs.push(`[Tool ${call.name} result]\n${out}`);
+        onChunk?.({ delta: `\n\n> Executed \`${call.name}\`\n\n`, done: false });
+      }
+
+      session.messages.push({
+        id: generateId(),
+        role: 'user',
+        content: `${toolOutputs.join('\n\n')}\n\nContinue and provide the final answer or next tool call.`,
+        timestamp: Date.now(),
+      });
+      finalResponse = responseText;
     }
 
     const assistantMessage: AgentMessage = {
       id: generateId(),
       role: 'assistant',
-      content: responseText,
+      content: finalResponse,
       timestamp: Date.now(),
       agentType: session.agentType,
     };
@@ -199,6 +242,45 @@ export class AgentRuntime {
     session.updatedAt = Date.now();
 
     return assistantMessage;
+  }
+
+  private async executeToolCall(
+    name: string,
+    args: Record<string, unknown>,
+    wsTools: WorkspaceTools | null,
+    options?: AgentPromptOptions,
+  ): Promise<string> {
+    try {
+      if (name === 'read_file' && wsTools) {
+        return await wsTools.readFile(String(args['path'] ?? ''));
+      }
+      if (name === 'list_dir' && wsTools) {
+        const entries = await wsTools.listDir(String(args['path'] ?? '.'));
+        return JSON.stringify(entries);
+      }
+      if (name === 'search_workspace' && wsTools) {
+        const hits = await wsTools.searchWorkspace(String(args['query'] ?? ''), Number(args['limit'] ?? 30));
+        return JSON.stringify(hits);
+      }
+      if (name === 'propose_edit' && wsTools) {
+        const edit = await wsTools.proposeEdit(
+          String(args['path'] ?? ''),
+          String(args['patch'] ?? args['content'] ?? ''),
+        );
+        options?.onProposedEdit?.(edit);
+        return JSON.stringify({ status: 'proposed_for_review', path: edit.path, engine: edit.engine });
+      }
+      if (name === 'mcp_call') {
+        const serverId = String(args['serverId'] ?? '');
+        const toolName = String(args['toolName'] ?? '');
+        const toolArgs = (args['arguments'] as Record<string, unknown> | undefined) ?? {};
+        const res = await this.mcpPool.callTool(serverId, toolName, toolArgs);
+        return JSON.stringify(res);
+      }
+      return `Tool '${name}' is unavailable (missing workspaceRoot or unknown tool).`;
+    } catch (err) {
+      return `Tool '${name}' failed: ${errorMessage(err)}`;
+    }
   }
 
   private async streamWith(
@@ -229,23 +311,78 @@ export class AgentRuntime {
 
   // ─── Prompt assembly ────────────────────────────────────────────────────────
 
-  private buildSystemPrompt(agentType: AgentType, skillId?: string): string {
-    const base = AGENT_SYSTEM_PROMPTS[agentType] ?? AGENT_SYSTEM_PROMPTS.code!;
-    if (!skillId) return base;
-    const skill = this.skillsRegistry.getSkill(skillId);
-    if (!skill) return base;
-    return `${base}\n\n## Active skill: ${skill.name}\n\n${skill.prompt}`;
+  private buildSystemPrompt(
+    agentType: AgentType,
+    skillId?: string,
+    context?: {
+      hasWorkspace?: boolean;
+      mcpTools?: Record<string, Array<{ name: string; description?: string }>>;
+    },
+  ): string {
+    let prompt = AGENT_SYSTEM_PROMPTS[agentType] ?? AGENT_SYSTEM_PROMPTS.code!;
+    if (skillId) {
+      const skill = this.skillsRegistry.getSkill(skillId);
+      if (skill) {
+        prompt += `\n\n## Active skill: ${skill.name}\n\n${skill.prompt}`;
+      }
+    }
+
+    if (context?.hasWorkspace) {
+      prompt += `\n\n## Workspace Tools
+You can inspect and propose edits to the developer's workspace using <lord_tool name="...">{"..."}</lord_tool> tags:
+- <lord_tool name="read_file">{"path":"relative/path"}</lord_tool>
+- <lord_tool name="list_dir">{"path":"."}</lord_tool>
+- <lord_tool name="search_workspace">{"query":"symbolOrText","limit":20}</lord_tool>
+- <lord_tool name="propose_edit">{"path":"relative/path","patch":"<<<<<<< ORIGINAL\\n...\\n=======\\n...\\n>>>>>>> UPDATED"}</lord_tool>
+Edits proposed via \`propose_edit\` are shown to the user for review & apply.`;
+    }
+
+    const mcpEntries = Object.entries(context?.mcpTools ?? {}).filter(([, tools]) => tools.length > 0);
+    if (mcpEntries.length > 0) {
+      const lines = mcpEntries.flatMap(([serverId, tools]) =>
+        tools.map((t) => `- ${serverId}/${t.name}${t.description ? `: ${t.description}` : ''}`),
+      );
+      prompt += `\n\n## Connected MCP Tools
+Call any connected MCP tool via:
+<lord_tool name="mcp_call">{"serverId":"<server>","toolName":"<tool>","arguments":{}}</lord_tool>
+Available tools:\n${lines.join('\n')}`;
+    }
+
+    return prompt;
   }
 
-  private buildUserContent(prompt: string, options?: AgentPromptOptions): string {
-    let content = prompt;
-    if (options?.activeFilePath) {
-      content = `[Active file: ${options.activeFilePath}]\n${content}`;
+  private async buildUserContent(
+    prompt: string,
+    options?: AgentPromptOptions,
+    wsTools?: WorkspaceTools | null,
+  ): Promise<string> {
+    const sections: string[] = [];
+
+    const filesToRead = new Set<string>();
+    if (options?.activeFilePath) filesToRead.add(options.activeFilePath);
+    for (const cf of options?.contextFiles ?? []) {
+      if (cf) filesToRead.add(cf);
     }
+
+    if (wsTools && filesToRead.size > 0) {
+      for (const filePath of filesToRead) {
+        try {
+          const text = await wsTools.readFile(filePath, 16_000);
+          sections.push(`[File: ${filePath}]\n\`\`\`\n${text}\n\`\`\`\n[/File]`);
+        } catch {
+          sections.push(`[File: ${filePath}] (unreadable or outside workspace)`);
+        }
+      }
+    } else if (options?.activeFilePath) {
+      sections.push(`[Active file: ${options.activeFilePath}]`);
+    }
+
     if (options?.selection) {
-      content = `[Selection]\n${options.selection}\n[/Selection]\n${content}`;
+      sections.push(`[Selection]\n${options.selection}\n[/Selection]`);
     }
-    return content;
+
+    sections.push(prompt);
+    return sections.join('\n\n');
   }
 
   // ─── Shutdown ───────────────────────────────────────────────────────────────

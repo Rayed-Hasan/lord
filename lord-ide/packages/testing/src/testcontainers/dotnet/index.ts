@@ -7,6 +7,10 @@
  * for agent-assisted .NET test setup.
  */
 
+import type { TestRunResult } from '@lord/core';
+import { lordBus, EVENTS } from '@lord/core';
+import { runCommand } from '../../index.js';
+
 export interface DotnetContainerTemplate {
   language: 'csharp';
   framework: 'xunit' | 'nunit' | 'mstest';
@@ -98,6 +102,71 @@ function buildTestBody(container: string, framework: string): string {
         await Task.CompletedTask;
     }
 }`;
+}
+
+/** Execute a real .NET Testcontainers suite via `dotnet test`, with Docker availability preflight. */
+export async function runDotnetContainerTest(
+  projectOrSlnPath: string,
+  options: { cwd?: string; filter?: string; timeoutMs?: number; onOutput?: (data: string) => void } = {},
+): Promise<TestRunResult> {
+  const startedAt = Date.now();
+  void lordBus.emit(EVENTS.TEST_RUN_START, { framework: 'testcontainers', target: projectOrSlnPath });
+
+  const dockerCheck = await runCommand('docker', ['info', '--format', 'ok'], { timeoutMs: 10_000 });
+  if (dockerCheck.exitCode !== 0 || !dockerCheck.stdout.includes('ok')) {
+    const run: TestRunResult = {
+      framework: 'testcontainers',
+      passed: 0,
+      failed: 1,
+      skipped: 0,
+      duration: Date.now() - startedAt,
+      failures: [
+        {
+          testName: 'docker availability',
+          message: 'Docker is not running. Start Docker Desktop (or dockerd) to run .NET Testcontainers tests.',
+        },
+      ],
+    };
+    void lordBus.emit(EVENTS.TEST_RUN_END, { framework: 'testcontainers', result: run });
+    return run;
+  }
+
+  const args = ['test', projectOrSlnPath, '--verbosity', 'normal'];
+  if (options.filter) args.push('--filter', options.filter);
+
+  const res = await runCommand('dotnet', args, {
+    ...(options.cwd ? { cwd: options.cwd } : {}),
+    timeoutMs: options.timeoutMs ?? 300_000,
+    ...(options.onOutput ? { onOutput: options.onOutput } : {}),
+  });
+
+  const combined = `${res.stdout}\n${res.stderr}`;
+  const passedMatch = /Passed:\s*(\d+)/i.exec(combined);
+  const failedMatch = /Failed:\s*(\d+)/i.exec(combined);
+  const skippedMatch = /Skipped:\s*(\d+)/i.exec(combined);
+
+  const passed = passedMatch ? Number(passedMatch[1]) : res.exitCode === 0 ? 1 : 0;
+  const failed = failedMatch ? Number(failedMatch[1]) : res.exitCode === 0 ? 0 : 1;
+  const skipped = skippedMatch ? Number(skippedMatch[1]) : 0;
+
+  const run: TestRunResult = {
+    framework: 'testcontainers',
+    passed,
+    failed,
+    skipped,
+    duration: Date.now() - startedAt,
+    failures:
+      res.exitCode === 0
+        ? []
+        : [
+            {
+              testName: 'dotnet test',
+              message: (res.stderr || res.stdout || `dotnet test exited with code ${res.exitCode}`).slice(0, 2000),
+            },
+          ],
+  };
+  void lordBus.emit(EVENTS.TEST_RUN_END, { framework: 'testcontainers', result: run });
+  return run;
 }
 
 function getDefaultImage(container: string): string {

@@ -269,6 +269,75 @@ export class MCPHubManager {
     });
   }
 
+  /**
+   * Call a tool on a running MCP server over stdio JSON-RPC (`tools/call`).
+   */
+  async callTool(
+    id: string,
+    toolName: string,
+    args: Record<string, unknown> = {},
+  ): Promise<unknown> {
+    const child = this.processes.get(id);
+    if (!child || !child.stdin || !child.stdout) {
+      throw new Error(`MCP server ${id} is not running`);
+    }
+
+    const reqId = Date.now() + Math.floor(Math.random() * 1000);
+    return new Promise<unknown>((resolve, reject) => {
+      let buffer = '';
+      let settled = false;
+      const timer = setTimeout(() => {
+        if (!settled) {
+          settled = true;
+          child.stdout?.off('data', onData);
+          reject(new Error(`Tool call '${toolName}' timed out for ${id}`));
+        }
+      }, 20_000);
+
+      const onData = (d: Buffer) => {
+        buffer += d.toString();
+        let idx: number;
+        while ((idx = buffer.indexOf('\n')) >= 0) {
+          const line = buffer.slice(0, idx).trim();
+          buffer = buffer.slice(idx + 1);
+          if (!line) continue;
+          try {
+            const msg = JSON.parse(line) as {
+              id?: number;
+              result?: unknown;
+              error?: { message: string };
+            };
+            if (msg.id === reqId) {
+              settled = true;
+              clearTimeout(timer);
+              child.stdout?.off('data', onData);
+              if (msg.error) reject(new Error(msg.error.message));
+              else resolve(msg.result);
+            }
+          } catch {
+            /* partial line */
+          }
+        }
+      };
+
+      const stdout = child.stdout;
+      const stdin = child.stdin;
+      if (!stdout || !stdin) {
+        clearTimeout(timer);
+        reject(new Error(`MCP server ${id} has no stdio streams`));
+        return;
+      }
+      stdout.on('data', onData);
+      const rpc = {
+        jsonrpc: '2.0',
+        id: reqId,
+        method: 'tools/call',
+        params: { name: toolName, arguments: args },
+      };
+      stdin.write(JSON.stringify(rpc) + '\n');
+    });
+  }
+
   /** Catalog accessors for the UI */
   getCatalog(): MCPServerCatalogEntry[] {
     return MCP_CATALOG;

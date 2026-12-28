@@ -1,296 +1,67 @@
-# LORD IDE — Architecture
+# Architecture
 
-> **L**ayer of **O**rchestrated **R**ational **D**evelopment
+This page describes the implementation in `lord-ide/` today. It distinguishes existing code paths from the broader DevOps-first product direction.
 
-This document describes the technical architecture of LORD IDE: how the layers fit together, where each concern lives, and how data flows between the agent runtime, MCP hub, testing layer, and IDE shell.
+## Runtime shape
 
----
-
-## High-Level Overview
-
-```
-┌─────────────────────────────────────────────────────────────────┐
-│                         LORD IDE Shell                          │
-│  ┌──────────┐  ┌─────────────────┐  ┌────────┐  ┌──────────┐  │
-│  │ Activity │  │  Editor (Monaco) │  │Terminal│  │  Agent   │  │
-│  │   Bar    │  │                 │  │ (claw) │  │ Sidebar  │  │
-│  └──────────┘  └─────────────────┘  └────────┘  └──────────┘  │
-│                                                                  │
-│  ┌─────────────────────────────────────────────────────────┐   │
-│  │                    @lord/core                            │   │
-│  │    Types · Constants · EventBus · Config · Utils         │   │
-│  └─────────────────────────────────────────────────────────┘   │
-│                                                                  │
-│  ┌──────────────┐  ┌──────────────┐  ┌──────────────────────┐  │
-│  │ @lord/agent- │  │ @lord/mcp-   │  │   @lord/testing      │  │
-│  │   runtime    │  │    hub       │  │ Playwright+Containers │  │
-│  └──────────────┘  └──────────────┘  └──────────────────────┘  │
-│                                                                  │
-│  ┌──────────────┐  ┌──────────────┐  ┌──────────────────────┐  │
-│  │  @lord/cli   │  │ @lord/public │  │    @lord/extensions  │  │
-│  │  (lord+claw) │  │    -apis     │  │   Skills + Hooks      │  │
-│  └──────────────┘  └──────────────┘  └──────────────────────┘  │
-└─────────────────────────────────────────────────────────────────┘
-
-  ┌───────────────────┐    ┌───────────────────────────────────┐
-  │  apps/desktop      │    │  apps/web  ·  apps/website        │
-  │  (Electron shell)  │    │  (Next.js IDE · Next.js site)     │
-  └───────────────────┘    └───────────────────────────────────┘
+```text
+Electron main process
+  ├─ secure preload IPC bridge
+  ├─ agent runtime and MCP process manager
+  ├─ terminal / testing / DevOps command dispatch
+  └─ embedded Next.js renderer server in packaged mode
+       └─ apps/web: React IDE shell + local API routes
+            ├─ Monaco editor and diagnostics
+            ├─ agent SSE route → AgentRuntime
+            ├─ file, Git, terminal, LSP, testing, and DevOps routes
+            └─ packages used by the renderer and runtime
 ```
 
----
+The app is Electron + Next.js + Monaco. `native/lord-zed-core` is a command-line Rust utility invoked by the core package when a binary is available. It implements search, file indexing, simple line-oriented symbol extraction, line-window reads, and line diffs. It is not a GPUI editor or a Zed-derived rendering kernel.
 
-## Layer-by-Layer Breakdown
+## Packages
 
-### `@lord/core` — Foundation
+| Package | Responsibility in current code |
+|---|---|
+| `@lord/core` | Shared types/config/events, apply helpers, path and command guards, native Rust bridge, stdio LSP client |
+| `@lord/agent-runtime` | Agent sessions, model providers, skills, workspace context/tools, bounded tool-call loop, MCP calls, API registry access |
+| `@lord/mcp-hub` | MCP catalog, server lifecycle, stdio tool discovery and invocation, connection pooling |
+| `@lord/devops` | Command-backed integrations for containers, Kubernetes/Helm, CI, Terraform/OpenTofu, security, secrets, observability, and FinOps |
+| `@lord/testing` | Playwright helpers and runner, Node Testcontainers helpers/runner, .NET `dotnet test` runner and fixture generators |
+| `@lord/extensions` | Skill registry, hooks, and extension metadata/lifecycle helpers |
+| `@lord/public-apis` | Local API registry search and client snippet generation |
+| `@lord/ui` | Shared design-system components and UI utilities |
+| `@lord/cli` | `lord` command groups and wrapper around the optional `claw` binary |
 
-The single source of truth for shared types, constants, utilities, and the event bus. Every other package depends on `@lord/core` and nothing else.
+## Agent request path
 
-Key exports:
-- **Types** — `AgentType`, `ProviderConfig`, `MCPServerConfig`, `AgentSkill`, `TestRunResult`, etc.
-- **Constants** — `EVENTS`, `DEFAULT_MODELS`, `BUILTIN_MCP_SERVERS`, `LORD_VERSION`
-- **`LordEventBus`** — typed publish/subscribe bus used for cross-package communication
-- **`LordConfigManager`** — reads/writes `~/.lord-ide/config.json`
-- **Utils** — `generateId`, `retry`, `safeJsonParse`, `formatBytes`, etc.
+1. `apps/web` posts a user turn to `/api/agent`; the route validates the workspace root and streams server-sent events.
+2. `AgentRuntime` attaches requested file contents, builds workspace and running-MCP tool instructions, and calls the selected provider.
+3. The runtime parses explicit `<lord_tool>` blocks and handles `read_file`, `list_dir`, `search_workspace`, `propose_edit`, and `mcp_call`. Tool turns are bounded (default: four).
+4. File edits are returned as proposals. The UI shows an apply action; it does not write the proposal until the user chooses to apply it.
 
-### `@lord/agent-runtime` — Agent Engine
+This is a constrained tool loop, not native model function-calling. The loop currently does not expose every DevOps/test dispatcher action as an agent tool, and there is no persisted lifecycle run artifact spanning change, scan, plan, deployment, and health evidence.
 
-The brain of LORD IDE. Manages all AI interactions.
+## Workspace and command boundaries
 
-```
-agent-runtime/
-├── providers/       # LLM provider adapters (Anthropic, OpenAI, Groq, Ollama, LordFree)
-├── agents/          # Agent classes with system prompts (Code, Architect, Test, DevOps, Research)
-├── sidebar/         # AgentSessionManager + AgentSidebarController
-├── byoa/            # Bring Your Own Agent — provider registration + validation
-└── skills/          # Skills engine — builtin + user + workspace skills
-```
+`@lord/core` provides path containment and workspace-root validation. The web routes use these guards for file, Git, terminal, agent, testing, and LSP requests. The desktop terminal applies the same root and command guard before execution. The command guard blocks a small set of obviously destructive command patterns; it is not a general OS sandbox. DevOps action dispatch and MCP child processes still need a broader permission model before treating LORD as a security boundary.
 
-**Data flow for a user message:**
-```
-User types in AgentSidebar
-  → AgentSidebarController.sendMessage()
-  → AgentSessionManager.getAgent(sessionId)
-  → BaseAgent.chat()
-  → Provider.streamChat()  (streams tokens back)
-  → Tokens arrive via onChunk callback
-  → UI updates in real time
-  → Final response stored in session.messages
-  → EventBus emits AGENT_MESSAGE event
-```
+The desktop folder picker adds the selected root to the process allowlist. The web-only folder entry does not itself update that allowlist, so arbitrary workspace selection in browser mode is not equivalent to the desktop path.
 
-**Provider abstraction** — all providers implement `LLMProvider`:
-```typescript
-interface LLMProvider {
-  streamChat(messages, systemPrompt, onChunk): Promise<void>
-}
-```
-Adding a new provider is one class + registration in `createProvider()`.
+## Language support
 
-### `@lord/mcp-hub` — MCP Server Manager
+Monaco handles editing and built-in JavaScript/TypeScript diagnostics. `@lord/core` has a stdio LSP client configured for `typescript-language-server`, `pyright-langserver`, `rust-analyzer`, `gopls`, and `clangd` (C/C++). The API route exposes status, open/change, diagnostics, hover, completion, and definition requests. The editor currently calls the diagnostics path for non-JS languages; completion/hover/definition are not wired into editor interactions. The editor request also omits the selected workspace root, so diagnostics for a custom workspace may resolve against the server default root.
 
-Manages the lifecycle of all MCP server processes.
+There is not yet a Tree-sitter layer, DevOps language-server set, or cross-language code-to-runtime graph.
 
-```
-mcp-hub/
-├── registry/        # Static catalogue of 17+ servers with metadata
-├── servers/         # Default enabled servers (always-on set)
-├── connection-pool  # StdioClientTransport lifecycle per server
-└── hub-manager      # High-level API: init, add, remove, toggle, callTool
-```
+## DevOps and security integrations
 
-**Server lifecycle:**
-```
-MCPHubManager.initialize()
-  → Merges user config with builtin defaults
-  → MCPConnectionPool.connectAll(configs)
-    → StdioClientTransport spawns server process
-    → Client.connect() → listTools() fetches available tools
-    → ConnectionState updated to 'connected'
-    → EventBus emits MCP_SERVER_CONNECT
-```
+The DevOps package wraps installed command-line tools and returns typed results for supported actions. The security scanner package currently wraps Trivy image/filesystem/config scans, Checkov directory scans, and Syft SBOM generation. These operations are surfaced through the DevOps dispatcher and panel. Grype, OSV-Scanner, Semgrep, Cosign, Falco, and Tetragon are not currently integrated.
 
-**Tool invocation:**
-```
-Agent needs a tool (e.g. read_file)
-  → MCPHubManager.callTool('lord-filesystem', 'read_file', { path })
-  → MCPConnectionPool.callTool()
-  → MCP Client.callTool()
-  → Server process executes, returns result
-  → EventBus emits MCP_TOOL_CALL + MCP_TOOL_RESULT
-```
+The current report types normalize findings for selected scanners, but there is no common lifecycle record with preserved command, raw report, tool/database version, approval, digest/provenance, and post-deploy signal evidence.
 
-### `@lord/testing` — Testing Infrastructure
+## Build and verification boundaries
 
-Two completely independent subsystems:
+The workspace is managed by pnpm and Turbo. Package and UI tests exist, but this document does not imply they were run. `@lord/testing` currently points its integration script at `test/integration`; the tracked integration test is under `tests/integration`, so that command needs correction before it can be relied on.
 
-**Playwright layer:**
-```
-testing/playwright/
-├── lord-test.ts      # Extended test fixtures (auto-screenshot, network idle helpers)
-├── page-object.ts    # LordPageObject base class for maintainable tests
-├── reporters.ts      # LordTestReporter → outputs lord-report.json for IDE panel
-└── agent-test-gen.ts # Prompt templates for agent-generated tests
-```
-
-**Testcontainers layer:**
-```
-testing/testcontainers/
-├── node/             # Postgres, Redis, MongoDB, MySQL, Generic factories
-├── dotnet/           # C# test class code generators for xUnit/NUnit/MSTest
-└── presets.ts        # Named stacks (web-app, microservices, api-only, ecommerce)
-```
-
-**Test runner:**
-```
-testing/runner/       # LordTestRunner — unified runner for Playwright + Vitest + Jest + Mocha
-```
-
-### `@lord/cli` — Command Line Interface
-
-Two concerns:
-
-1. **`lord` CLI** (`commander`-based) — workspace management, agent invocation, status checks
-2. **`ClawAgent`** — wrapper around the `claw` Rust binary. Falls back to a Node.js agent if the binary isn't installed.
-
-```
-claw binary detection order:
-  1. PATH lookup via `which`
-  2. ~/.cargo/bin/claw[.exe]
-  3. ./claw-bin/claw[.exe]
-  4. Node.js fallback
-```
-
-### `@lord/public-apis` — API Registry
-
-Thin layer over the `publicapis.org` REST API with:
-- Live category/entry fetching
-- Local `filterAPIs` + `sortByRelevance` utilities
-- Code snippet generator (TypeScript, JavaScript, Python)
-- `FEATURED_APIS` curated list for the welcome screen
-
-### `@lord/extensions` — Skills & Hooks
-
-- `skills/*.json` — 8 built-in skill definitions (JSON, not code — editable by users)
-- `hooks/*.json` — 4 built-in hooks (lint-on-save, tests-on-save, pre-commit security, session context)
-
-User and workspace-level skills/hooks are loaded from:
-- `~/.lord-ide/skills/` — user global
-- `.lord/skills/` — workspace local
-
-### `@lord/ui` — Component Library
-
-Shared React components with the LORD design system:
-- Components: `Button`, `Badge`, `Input`, `Card`, `Spinner`, `Tooltip`
-- Tokens: `lordTheme` object + `lordCSSVars` CSS custom properties string
-
----
-
-## Apps
-
-### `apps/desktop` — Electron Application
-
-```
-main.ts        # Electron main process: window creation, menu, auto-updater
-preload.ts     # Secure contextBridge: exposes lordAPI to renderer
-renderer/      # The web app (apps/web) built and loaded into Electron
-```
-
-The desktop app **reuses apps/web** as its renderer — no duplicate UI code.
-
-Electron build output goes to `apps/desktop/release/` in platform-specific formats (exe/dmg/AppImage/deb/rpm).
-
-### `apps/web` — Browser IDE
-
-Next.js 15 app. The full IDE UI:
-```
-IDEShell
-  ├── ActivityBar       # Left icon strip (Explorer, Search, Git, Extensions, Agent toggle)
-  ├── Sidebar           # File explorer / search / git panels
-  ├── EditorArea        # Monaco Editor with tab bar
-  ├── AgentSidebar      # Full agent chat UI (sessions, streaming, skills)
-  ├── Terminal          # Integrated terminal with claw agent
-  └── StatusBar         # Bottom strip (branch, agent status, terminal toggle)
-```
-
-### `apps/website` — Marketing Site
-
-Next.js 15 site deployed to `lordide.dev`:
-- Navbar with mobile menu
-- Hero with IDE preview mockup
-- Features grid (8 features)
-- Agent showcase (5 agents with examples)
-- MCP section with server grid
-- Testing section (Playwright + Testcontainers)
-- Comparison table vs Cursor/Kiro/Void/Devin
-- Download section (Windows/macOS/Linux + package managers)
-- Footer with links
-
----
-
-## Event Bus
-
-All cross-package communication goes through `lordBus` from `@lord/core`:
-
-| Event | Emitter | Consumers |
-|---|---|---|
-| `lord:agent:message` | AgentSidebarController | IDE shell, logger |
-| `lord:agent:session:start/end` | AgentSidebarController | IDE shell |
-| `lord:mcp:tool:call` | MCPConnectionPool | IDE shell (tool call panel) |
-| `lord:mcp:tool:result` | MCPConnectionPool | IDE shell |
-| `lord:mcp:server:connect/disconnect` | MCPConnectionPool | Status bar, MCP panel |
-| `lord:test:run:start/end` | LordTestRunner | Test Runner panel |
-| `lord:file:edit` | IDE shell | Agent context injection |
-| `lord:config:change` | LordConfigManager | All packages |
-
----
-
-## Configuration
-
-LORD stores user config at `~/.lord-ide/config.json`. Structure:
-
-```typescript
-interface LordConfig {
-  defaultProvider: AIProvider;
-  providers: ProviderConfig[];    // API keys, models
-  mcpServers: MCPServerConfig[];  // Custom/disabled servers
-  theme: 'dark' | 'light' | 'system';
-  telemetryEnabled: boolean;
-  autoUpdateEnabled: boolean;
-}
-```
-
-Workspace-level config lives at `.lord/config.json` in the project root.
-
----
-
-## Build System
-
-Turbo monorepo with pnpm workspaces:
-
-```
-pnpm build          # Builds all packages and apps in topological order
-pnpm dev:desktop    # Runs Electron dev mode
-pnpm dev:web        # Runs Next.js IDE on :3000
-pnpm dev:website    # Runs Next.js website on :4000
-pnpm test           # Unit tests (all packages)
-pnpm test:e2e       # Playwright tests (apps/web)
-pnpm test:integration  # Testcontainers tests
-pnpm build:claw     # Builds the Rust claw binary
-pnpm release:win    # Packages desktop for Windows
-pnpm release:mac    # Packages desktop for macOS
-pnpm release:linux  # Packages desktop for Linux
-```
-
-Turbo cache is remote-capable via `TURBO_TOKEN` + `TURBO_TEAM` env vars.
-
----
-
-## Security Model
-
-- **No telemetry by default** — `telemetryEnabled: false` in default config
-- **API keys stored locally** — `~/.lord-ide/config.json`, never transmitted except to the provider's own API
-- **contextIsolation: true** — Electron renderer has no direct Node.js access
-- **Preload bridge** — only explicitly exposed functions cross the renderer/main boundary
-- **MCP servers run as child processes** — isolated from the IDE process
-- **No network calls on startup** — only on user-initiated agent sessions
+Release scripts package Electron targets. Packaging configuration and scripts are not evidence that a clean-machine installer has passed acceptance on each OS. See [release packaging](./releasing.md).

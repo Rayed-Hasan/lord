@@ -59,6 +59,20 @@ export class MCPConnectionPool {
     }
   }
 
+  /** Call a tool on a pooled MCP server, acquiring/releasing automatically. */
+  async callTool(
+    id: string,
+    toolName: string,
+    args: Record<string, unknown> = {},
+  ): Promise<unknown> {
+    await this.acquire(id);
+    try {
+      return await this.hub.callTool(id, toolName, args);
+    } finally {
+      await this.release(id);
+    }
+  }
+
   /** Aggregate all tools across running servers, grouped by server id */
   async listAllTools(): Promise<Record<string, MCPServerTool[]>> {
     const running = this.hub

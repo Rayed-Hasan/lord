@@ -1,63 +1,28 @@
-# LORD IDE — MCP Hub Guide
+# MCP Hub
 
-The MCP Hub is LORD's connection layer. It manages MCP servers that give agents real capabilities: reading files, querying databases, controlling browsers, searching the web, and more.
+`@lord/mcp-hub` provides a catalog of MCP server configurations, starts selected servers as child processes, discovers their tools, and invokes tools over stdio JSON-RPC. The agent runtime can expose tools from running servers and dispatch an `mcp_call` request.
 
-## Default Servers (always on)
+## Catalog and startup
 
-These start automatically with every workspace:
+Catalog entries are surfaced by the MCP panel/API. They are **available to start**, not all automatically started. Starting an entry may require its executable/package manager and required credentials to be installed/configured. The process manager records stopped, starting, running, error, and missing-environment states.
 
-| Server | Package | What it does |
-|---|---|---|
-| Filesystem | `@modelcontextprotocol/server-filesystem` | Read/write files in the workspace |
-| Git | `@modelcontextprotocol/server-git` | History, diffs, blame, branches |
-| Memory | `@modelcontextprotocol/server-memory` | Persistent agent memory across sessions |
-| Fetch | `@modelcontextprotocol/server-fetch` | HTTP requests during agent tasks |
-| Sequential Thinking | `@modelcontextprotocol/server-sequential-thinking` | Step-by-step reasoning |
-| Playwright | `@playwright/mcp` | Real browser control |
+The built-in catalog includes filesystem/Git, forge, database, cloud, browser, search, communication, and developer-tool integrations. Check the in-app catalog for the current entries; catalog presence does not guarantee a server is installed, authenticated, or compatible with the local environment.
 
-## Enabling Additional Servers
+## Agent access
 
-Open **Settings → MCP Hub** in the IDE, or edit `~/.lord-ide/config.json`:
+The runtime discovers tools from servers that are already running and includes their names/descriptions in the prompt. The agent can call a discovered tool through its `mcp_call` handler. MCP tool argument schemas are not currently represented in the runtime’s `MCPServerTool` type; calls are passed through to the selected server, which validates them.
 
-```json
-{
-  "mcpServers": [
-    {
-      "id": "lord-github",
-      "name": "@modelcontextprotocol/server-github",
-      "command": "npx",
-      "args": ["-y", "@modelcontextprotocol/server-github"],
-      "env": { "GITHUB_PERSONAL_ACCESS_TOKEN": "ghp_..." },
-      "category": "git",
-      "enabled": true
-    }
-  ]
-}
-```
+## Custom servers
 
-## Adding a Custom MCP Server
+The hub accepts server configuration with an ID, command, arguments, environment, category, and enabled flag. Configuration is managed by the application settings/config layer. Treat configured MCP commands and credentials as privileged local integrations: the server runs as a child process with the user’s permissions.
 
-Any MCP-compatible server works:
+## CLI status
 
-```json
-{
-  "id": "my-custom-server",
-  "name": "my-mcp-server",
-  "command": "npx",
-  "args": ["-y", "my-mcp-server", "--some-flag"],
-  "env": { "MY_API_KEY": "..." },
-  "category": "custom",
-  "enabled": true
-}
-```
+The `lord mcp list` command reports configured servers from the CLI config. The CLI registry command is a small static listing and does not call the runtime catalog. Starting/stopping a server and agent tool invocation are implemented through the desktop/runtime paths, not as CLI subcommands today.
 
-## From the CLI
+## Current limits
 
-```bash
-# List configured servers
-lord mcp list
-
-# Browse the registry
-lord mcp registry
-lord mcp registry --category databases
-```
+- Catalog entries are not evidence of successful connection or tool execution.
+- There is no automatic startup of all “zero config” entries.
+- Tool call results are not yet persisted into a lifecycle run artifact with approvals and evidence.
+- The hand-written stdio protocol layer needs broader interoperability testing against the catalog’s server implementations.

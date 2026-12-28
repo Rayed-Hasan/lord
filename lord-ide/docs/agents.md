@@ -1,64 +1,44 @@
-# Agents in LORD
+# Agents and workspace tools
 
-## Built-in agents
+The IDE includes five agent roles. They share the runtime and model-provider layer; the role mainly selects the system prompt.
 
-Every LORD install ships with five specialized agents. Each has a tuned
-system prompt, its own color/icon in the sidebar, and independent sessions —
-run multiple agents side-by-side and switch without losing context.
+| Role | Intended focus |
+|---|---|
+| Architect | System design and implementation planning |
+| Code | Code changes, explanations, and debugging |
+| Test | Test generation and testing workflows |
+| DevOps | CI/CD, containers, infrastructure, and operations |
+| Research | Research and API registry questions |
 
-| Agent | Strengths | Sidebar icon |
-|---|---|---|
-| **Architect** | System design, specs, trade-off analysis, implementation plans | 🏛 Layers |
-| **Code** | Write, refactor, debug, explain — in any language | ⚡ Code2 |
-| **Test** | Playwright flows, Testcontainers setups, coverage analysis | 🧪 FlaskConical |
-| **DevOps** | Docker, K8s, CI/CD pipelines, cloud infra-as-code | 🚀 Server |
-| **Research** | Web search, API registry lookups, docs retrieval with citations | 🌐 Globe |
+The code also defines a named **Rayed Council**: Rayed plus Ray, Hans, Hachi, Leon, Arthur, Morpheus, Oneirous, Yor, and Arima. The registry contains their personas, responsibility descriptions, legacy-role mappings, and declared tool grants. Workflow planning/routing references council names, but the main UI/runtime still creates the five legacy roles. It does not yet run the full council as independently model-backed parallel agents, and declared grants are not themselves enforcement. The complete target architecture, context model, provider routing, concurrency rules, safety requirements, and acceptance criteria are in [Rayed Council Orchestration](./council-orchestration.md).
+
+## Workspace context and actions
+
+The web agent sidebar can attach the active file. The runtime also accepts explicit context-file paths and reads their contents under workspace-root checks. Agents can request these workspace tools using the runtime’s `<lord_tool>` protocol:
+
+- `read_file` reads a workspace file (up to the runtime’s configured character/size limits).
+- `list_dir` lists entries in a workspace directory.
+- `search_workspace` searches text using the Rust utility when available, with a Node fallback.
+- `propose_edit` creates a Fast Apply or Slow Apply proposal. The UI presents the edit for user review and only writes it after the user applies it.
+- `mcp_call` invokes a tool exposed by a running MCP server.
+
+The runtime allows up to four tool-response turns by default. This is not an unrestricted autonomous shell loop: terminal, test, and DevOps dispatchers are available elsewhere in the application, but are not all exposed as agent tools. Proposed file edits are the current workspace-write path.
+
+## Sessions and streaming
+
+The sidebar keeps local session state and reads server-sent events from `/api/agent`. Each request can select an agent role, provider, skill, workspace root, active file, and context files. Session persistence across app restarts is not implemented by this UI state.
 
 ## Skills
 
-Skills are structured engineering workflows (from the agent-skills library)
-that get injected into the agent's context when invoked. Type `/` in the
-agent sidebar to see all of them:
+Skills add prompt guidance to a turn. Built-in skills and the custom-skill loading format are documented in [Skills](./SKILLS.md). A skill is not a privileged tool; tool access still comes from the runtime’s explicit handlers.
 
-- `/spec` — write a PRD before coding
-- `/build` — compile and fix build errors
-- `/review` — five-axis code review
-- `/ship` — commit, test, PR in one shot
-- `/security` — OWASP-style security audit
-- `/webperf` — Core Web Vitals audit
-- …and 27 more: TDD, debugging, simplification, documentation, CI/CD,
-  observability, deprecation, constraint-driven development, etc.
+## Providers
 
-## Sessions
+Provider setup and behavior are in [BYOA](./byoa.md). `lord-free` tries the configured hosted LORD endpoint, then falls back to a deterministic offline response. That fallback is an explanatory mirror, not a full local language model.
 
-- Sessions are independent per agent — create as many as you need.
-- Session history persists per workspace (`~/.lord-ide/`).
-- The sidebar keeps sessions in tabs; pin a session to keep it while closing others.
+## Current limits
 
-## BYOA — Bring Your Own Agent
-
-Paste an API key in **Settings → Providers** and you're running your own model:
-
-| Provider | Key needed | Notes |
-|---|---|---|
-| LORD Free | no | Hosted free tier with offline fallback |
-| Anthropic | `sk-ant-…` | Claude 3.5/3.7 family |
-| OpenAI | `sk-…` | GPT-4o/o-series |
-| Google Gemini | key | via OpenAI-compatible endpoint |
-| Groq | `gsk_…` | Ultra-fast open models |
-| Mistral | key | Mistral Large, Codestral |
-| Cohere | key | Command family |
-| Ollama | no | 100% local — nothing leaves your machine |
-| OpenAI-compatible | optional | LM Studio, vLLM, llama.cpp, anything |
-
-Provider configs live in `~/.lord-ide/config.json`. The runtime validates
-keys lazily — a broken key degrades to LORD Free with an inline note rather
-than breaking your session.
-
-## The `claw` terminal agent
-
-Type `claw "<request>"` in the integrated terminal. claw is the Rust harness
-from [claw-code](https://github.com/ultraworkers/claw-code), bundled with LORD.
-It speaks the same provider set and supports skills, `@file` context and
-sessions. If the native binary isn't installed, LORD's built-in code agent
-answers instead — the command always works.
+- The runtime uses textual tool-call tags rather than provider-native structured function calling.
+- MCP tools are listed to the agent only for servers currently running; there is no automatic start of every catalog entry.
+- The agent does not yet have a unified run artifact that records tool calls, risk tiers, scanner results, infrastructure plans, approvals, and post-deploy checks.
+- Agent response text and edit proposals are not yet a complete auditable task history across restarts.

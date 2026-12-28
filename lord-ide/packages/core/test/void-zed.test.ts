@@ -1,9 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { resolve } from 'path';
 import {
+  decodeLspBuffer,
+  encodeLspMessage,
   extractSearchReplaceBlocks,
   fastApply,
+  LSP_SERVERS,
   resolveZedCoreBinary,
+  rustExtractSymbols,
+  rustIndexWorkspace,
   rustRopeSlice,
   rustSearchWorkspace,
 } from '../src/index.js';
@@ -37,5 +42,26 @@ describe('Void Fast Apply & Zed Rust Speed Engine', () => {
     const slice = await rustRopeSlice(resolve(process.cwd(), 'package.json'), 0, 5, bin);
     expect(slice?.ok).toBe(true);
     expect(slice?.lines.length).toBeGreaterThan(0);
+
+    const idx = await rustIndexWorkspace(resolve(process.cwd(), 'src'), 50, bin);
+    expect(idx?.engine).toBe('rust-zed-core');
+    expect(idx?.count).toBeGreaterThan(0);
+
+    const syms = await rustExtractSymbols(resolve(process.cwd(), 'src/apply/engine.ts'), bin);
+    expect(syms?.some((s) => s.name === 'fastApply')).toBe(true);
+  });
+
+  it('frames and decodes LSP Content-Length JSON-RPC messages and configures built-in servers', () => {
+    expect(LSP_SERVERS['python']?.command).toBe('pyright-langserver');
+    expect(LSP_SERVERS['rust']?.command).toBe('rust-analyzer');
+    expect(LSP_SERVERS['go']?.command).toBe('gopls');
+
+    const framed =
+      encodeLspMessage({ jsonrpc: '2.0', id: 1, method: 'initialize' }) +
+      encodeLspMessage({ jsonrpc: '2.0', method: 'textDocument/publishDiagnostics', params: { uri: 'file:///a.py', diagnostics: [] } });
+    const decoded = decodeLspBuffer(Buffer.from(framed, 'utf8'));
+    expect(decoded.messages).toHaveLength(2);
+    expect(decoded.rest.length).toBe(0);
+    expect(decoded.messages[0]?.['method']).toBe('initialize');
   });
 });

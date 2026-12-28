@@ -2,6 +2,7 @@
 // POST /api/terminal { command } — executes a shell command in the workspace root
 
 import { resolve } from 'path';
+import { validateTerminalCommand, validateWorkspaceRoot } from '@lord/core';
 import { runCommand } from '@lord/testing';
 
 const DEFAULT_WORKSPACE_ROOT = resolve(process.cwd(), '../..');
@@ -10,11 +11,9 @@ export async function POST(request: Request) {
   try {
     const body = (await request.json()) as { command?: string; root?: string };
     const cmd = (body.command ?? '').trim();
-    if (!cmd) {
-      return Response.json({ ok: false, error: 'Empty command' }, { status: 400 });
-    }
+    validateTerminalCommand(cmd);
 
-    const cwd = body.root?.trim() ? resolve(body.root.trim()) : DEFAULT_WORKSPACE_ROOT;
+    const cwd = validateWorkspaceRoot(body.root, DEFAULT_WORKSPACE_ROOT);
     const isWin = process.platform === 'win32';
     const shellBin = isWin ? 'powershell.exe' : 'sh';
     const shellArgs = isWin ? ['-NoProfile', '-Command', cmd] : ['-lc', cmd];

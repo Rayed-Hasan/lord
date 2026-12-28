@@ -76,3 +76,39 @@ export async function rustRopeSlice(
   const parsed = JSON.parse(stdout) as RustRopeSlice;
   return parsed.ok ? parsed : null;
 }
+
+/** Fast workspace file index using the compiled Rust `lord-zed-core` binary. */
+export async function rustIndexWorkspace(
+  rootDir: string,
+  limit = 5000,
+  binPath?: string | null,
+): Promise<{ engine: string; count: number; files: string[] } | null> {
+  const bin = binPath ?? resolveZedCoreBinary(rootDir);
+  if (!bin) return null;
+  const { stdout } = await execFileAsync(bin, ['index', rootDir, String(limit)], {
+    maxBuffer: 16 * 1024 * 1024,
+    windowsHide: true,
+  });
+  const parsed = JSON.parse(stdout) as { ok: boolean; engine?: string; count?: number; files?: string[] };
+  if (!parsed.ok) return null;
+  return {
+    engine: parsed.engine ?? 'rust-zed-core',
+    count: parsed.count ?? 0,
+    files: parsed.files ?? [],
+  };
+}
+
+/** Extract top-level symbols from a file using the compiled Rust `lord-zed-core` binary. */
+export async function rustExtractSymbols(
+  filePath: string,
+  binPath?: string | null,
+): Promise<Array<{ kind: string; name: string; line: number }> | null> {
+  const bin = binPath ?? resolveZedCoreBinary();
+  if (!bin) return null;
+  const { stdout } = await execFileAsync(bin, ['symbols', filePath], {
+    maxBuffer: 4 * 1024 * 1024,
+    windowsHide: true,
+  });
+  const parsed = JSON.parse(stdout) as { ok: boolean; symbols?: Array<{ kind: string; name: string; line: number }> };
+  return parsed.ok ? (parsed.symbols ?? []) : null;
+}

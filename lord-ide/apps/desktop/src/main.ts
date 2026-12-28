@@ -13,6 +13,7 @@ import {
   type HereticActionRequest,
 } from '@lord/agent-runtime';
 import { executeDevOpsAction, type DevOpsActionRequest } from '@lord/devops';
+import { validateTerminalCommand, validateWorkspaceRoot } from '@lord/core';
 import {
   PlaywrightRunner,
   runCommand,
@@ -216,6 +217,11 @@ ipcMain.handle('lord:workspace:open-folder', async () => {
     : await dialog.showOpenDialog({ properties: ['openDirectory'] });
   if (result.canceled || result.filePaths.length === 0) return null;
   activeWorkspaceRoot = resolve(result.filePaths[0]!);
+  const sep = process.platform === 'win32' ? ';' : ':';
+  const existing = (process.env['LORD_ALLOWED_ROOTS'] ?? '').split(sep).filter(Boolean);
+  if (!existing.includes(activeWorkspaceRoot)) {
+    process.env['LORD_ALLOWED_ROOTS'] = [...existing, activeWorkspaceRoot].join(sep);
+  }
   return activeWorkspaceRoot;
 });
 ipcMain.handle('lord:open-external', (_event, url: string) => {
@@ -296,9 +302,9 @@ ipcMain.handle(
     _e,
     payload: { command: string; args?: string[]; cwd?: string; timeoutMs?: number },
   ) => {
-    // Only allow executing from a workspace directory — never the OS root
-    const cwd = payload.cwd ? resolve(payload.cwd) : homedir();
-    if (cwd === resolve('/')) throw new Error('Refusing to run at filesystem root');
+    // Enforce workspace containment and command safety
+    const cwd = validateWorkspaceRoot(payload.cwd, activeWorkspaceRoot, [homedir()]);
+    validateTerminalCommand([payload.command, ...(payload.args ?? [])].join(' '));
 
     return runCommand(payload.command, payload.args ?? [], {
       cwd,

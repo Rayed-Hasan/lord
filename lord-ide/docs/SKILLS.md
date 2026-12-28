@@ -1,54 +1,29 @@
-# LORD IDE — Agent Skills
+# Agent skills
 
-Skills are reusable AI-powered commands you invoke with a `/` prefix in the agent sidebar or `lord agent skill` CLI command.
+Skills add instructions to an agent turn. The runtime loads the bundled `SKILL.md` directory and shortcut skill JSON files, then adds the selected skill prompt to the agent system prompt. The sidebar exposes built-in shortcut skills and lets the user select a skill before sending a message.
 
-## Built-in Skills
+## Skill formats
 
-| Skill | Shortcut | What it does |
-|---|---|---|
-| Build & Fix | `/build` | Compiles the project and fixes errors automatically |
-| Code Review | `/review` | Structured review: Critical / Major / Minor / Suggestion |
-| Ship | `/ship` | Generates commit message, runs tests, drafts PR description |
-| Write Spec | `/spec` | Full technical spec from a feature description |
-| Simplify | `/simplify` | Reduces complexity without changing behavior |
-| Security Audit | `/security` | OWASP-based vulnerability scan with fixes |
-| Document | `/document` | JSDoc, README sections, and usage examples |
-| Web Performance | `/webperf` | Core Web Vitals audit with specific fixes |
+- **Skill library:** one folder per skill containing `SKILL.md`. The runtime reads the simple `name` and `description` frontmatter fields and uses the remaining Markdown as prompt text.
+- **LORD shortcuts:** JSON files in the skills directory with `id`, `name`, `description`, and `prompt` fields.
+- **Workspace custom skills:** the agent-runtime helpers can load skills from `.lord/skills/`; the main web request path currently resolves its shared `SkillsRegistry` from the bundled skills directory.
 
-## Using Skills
+The extension package also contains plugin manifest/lifecycle helpers. Their presence does not mean every marketplace lifecycle is surfaced in the current IDE UI.
 
-**In the Agent Sidebar:**
-```
-/review
-/build
-/spec Add user authentication with OAuth
-```
+## Use a skill
 
-**From the CLI:**
-```bash
-lord agent skill review src/auth/
-lord agent skill build
-lord agent skill spec "Add real-time notifications using WebSockets"
-```
+In the agent sidebar, open **Skills**, choose a skill, and send the resulting prompt. The `lord agent skill <name>` CLI wrapper sends a slash-prefixed prompt through `ClawAgent`; it does not use the IDE runtime’s workspace tool loop.
 
-## Writing Custom Skills
-
-Create a JSON file in `.lord/skills/` (workspace) or `~/.lord-ide/skills/` (global):
+## Add a JSON shortcut skill
 
 ```json
 {
   "id": "my-skill",
   "name": "My Skill",
-  "description": "One sentence describing what this skill does.",
-  "prompt": "The full system prompt for this skill. Be specific.\nDescribe the exact output format you want.\nInclude examples if helpful.",
-  "tags": ["tag1", "tag2"],
-  "author": "you",
-  "version": "1.0.0",
-  "shortcut": "/my-skill"
+  "description": "A short description.",
+  "prompt": "Instructions to include in the agent turn.",
+  "tags": ["custom"]
 }
 ```
 
-Skills are loaded in this priority order (later overrides earlier):
-1. Built-in skills (`packages/extensions/skills/`)
-2. User global (`~/.lord-ide/skills/`)
-3. Workspace local (`.lord/skills/`)
+Use the format and directory expected by `SkillsRegistry`. Avoid placing credentials in skill prompts. A skill is prompt content, not an isolated permission policy.

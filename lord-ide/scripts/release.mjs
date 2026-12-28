@@ -3,7 +3,8 @@
 
 import { execSync } from 'child_process';
 import { dirname, resolve } from 'path';
-import { fileURLToPath, parseArgs } from 'util';
+import { fileURLToPath } from 'url';
+import { parseArgs } from 'util';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(__dirname, '..');

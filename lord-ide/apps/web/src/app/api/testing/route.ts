@@ -3,6 +3,7 @@
 
 import {
   PlaywrightRunner,
+  runDotnetContainerTest,
   runSeleniumSuite,
   SeleniumGridClient,
   TestcontainersRunner,
@@ -32,6 +33,12 @@ export async function POST(request: Request) {
     }
     if (body.framework === 'testcontainers') {
       const target = (opts['target'] as string | undefined) ?? cwd;
+      if (opts['runtime'] === 'dotnet' || /\.(csproj|sln)$/i.test(target)) {
+        return Response.json({
+          ok: true,
+          result: await runDotnetContainerTest(target, { cwd, ...opts }),
+        });
+      }
       return Response.json({
         ok: true,
         result: await new TestcontainersRunner().runNodeContainerTest(target, { cwd, ...opts }),

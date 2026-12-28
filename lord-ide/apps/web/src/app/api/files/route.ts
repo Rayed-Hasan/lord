@@ -4,20 +4,16 @@
 
 import { readdir, readFile, stat, writeFile } from 'fs/promises';
 import { basename, extname, resolve } from 'path';
+import { resolvePathInsideRoot, validateWorkspaceRoot } from '@lord/core';
 
 const DEFAULT_WORKSPACE_ROOT = resolve(process.cwd(), '../..');
 
 function resolveWorkspaceRoot(rootParam: string | null | undefined): string {
-  if (!rootParam || !rootParam.trim()) return DEFAULT_WORKSPACE_ROOT;
-  return resolve(rootParam.trim());
+  return validateWorkspaceRoot(rootParam, DEFAULT_WORKSPACE_ROOT);
 }
 
 function safeResolve(workspaceRoot: string, relOrAbs: string): string {
-  const target = resolve(workspaceRoot, relOrAbs);
-  if (!target.startsWith(workspaceRoot)) {
-    throw new Error('Access denied outside workspace root');
-  }
-  return target;
+  return resolvePathInsideRoot(workspaceRoot, relOrAbs);
 }
 
 const IGNORED = new Set(['node_modules', '.next', '.git', '.turbo', 'dist', 'target', 'extracted', 'graphify-out']);

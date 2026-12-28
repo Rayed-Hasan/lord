@@ -1,150 +1,31 @@
-# LORD IDE — Testing Guide
+# Testing
 
-LORD has first-class testing infrastructure built in. No extensions, no setup friction.
+`@lord/testing` contains Playwright helpers and runners, Node Testcontainers factories, a .NET `dotnet test` runner, and test-generation helpers. The IDE exposes testing actions through its API/UI and desktop IPC.
 
-## Playwright (Web Testing & Automation)
+## Playwright
 
-### Quick Start
+The package source contains extended fixtures, page-object helpers, report parsing, recorder/healing utilities, and a runner. The package currently exposes only its root entry point in `package.json`; these source modules are not published as the documented `@lord/testing/playwright` subpath. The Playwright CLI script runs a project’s installed Playwright tests.
 
-```typescript
-// tests/e2e/checkout.spec.ts
-import { test, expect } from '@lord/testing/playwright';
+The app also has a test-generation helper. Generation is a prompt/template capability; it does not guarantee that the generated test is valid for a particular project.
 
-test('completes checkout', async ({ page }) => {
-  await page.goto('/shop');
-  await page.getByRole('button', { name: 'Add to cart' }).click();
-  await page.getByRole('link', { name: 'Checkout' }).click();
-  await expect(page).toHaveURL('/checkout');
-});
-```
+## Node Testcontainers
 
-### Using the Page Object Pattern
+The package source contains factories for PostgreSQL, Redis, MongoDB, MySQL, and generic containers. Running a container test requires a working Docker daemon and the project’s dependencies. These helpers also lack configured package subpath exports, so consumers should not rely on the illustrative `@lord/testing/testcontainers` import path.
 
-```typescript
-import { LordPageObject } from '@lord/testing/playwright';
+## .NET Testcontainers
 
-class CheckoutPage extends LordPageObject {
-  readonly emailInput = this.page.getByLabel('Email');
-  readonly submitBtn = this.page.getByRole('button', { name: 'Pay' });
+The package can execute an existing `.csproj` or `.sln` using `dotnet test` after checking Docker availability. It also generates fixture/test templates for xUnit, NUnit, and MSTest. Generated templates are starting points and may need package-version, framework, and real service assertions adjusted for the target project.
 
-  async checkout(email: string) {
-    await this.emailInput.fill(email);
-    await this.submitBtn.click();
-    await this.waitForNavigation();
-  }
-}
-```
-
-### Config
-
-```typescript
-// playwright.config.ts
-import { lordPlaywrightConfig } from '@lord/testing/playwright';
-export default lordPlaywrightConfig({ testDir: './tests/e2e' });
-```
-
-### Agent-Generated Tests
-
-In the Test Agent sidebar:
-```
-Write Playwright tests for the login page
-```
-
-Or from the CLI:
-```bash
-lord agent run test "Write Playwright tests for the user registration flow"
-```
-
----
-
-## Testcontainers — Node.js
-
-### Quick Start
-
-```typescript
-import { startPostgres, getPostgresUrl } from '@lord/testing/testcontainers';
-
-describe('User service', () => {
-  let pg: StartedPostgreSqlContainer;
-
-  beforeAll(async () => {
-    pg = await startPostgres({ database: 'test_db' });
-  }, 60_000);
-
-  afterAll(() => pg.stop());
-
-  it('saves a user', async () => {
-    const url = getPostgresUrl(pg);
-    // connect with your ORM/driver
-  });
-});
-```
-
-### Available Containers
-
-```typescript
-import {
-  startPostgres,    // PostgreSQL
-  startRedis,       // Redis
-  startMongoDB,     // MongoDB
-  startMySQL,       // MySQL
-  startGenericContainer,  // Any Docker image
-} from '@lord/testing/testcontainers';
-```
-
-### Pre-built Stacks
-
-```typescript
-import { getStack } from '@lord/testing/testcontainers';
-
-const stack = getStack('web-app');  // postgres + redis
-// stack.containers — start them all
-```
-
-Available stacks: `web-app`, `microservices`, `api-only`, `ecommerce`
-
----
-
-## Testcontainers — .NET
+## Commands
 
 ```bash
-# Install the package for your container type
-dotnet add package Testcontainers.PostgreSql
-
-# LORD generates the test scaffold for you:
-lord agent run test "Set up a PostgreSQL Testcontainer for xUnit tests"
+pnpm test                 # package test scripts through Turbo
+pnpm test:e2e             # Playwright E2E suite
+pnpm test:integration     # configured Testcontainers integration command
 ```
 
-Or from the Test Agent sidebar:
-```
-Generate a Testcontainers fixture for PostgreSQL with xUnit
-```
+**Known command mismatch:** `packages/testing/package.json` points `test:integration` at `test/integration`, while the tracked integration test is under `tests/integration/containers.test.ts`. Correct the script path before treating the integration command’s result as meaningful. The package’s desktop/web `test` scripts are placeholders that exit successfully; they are not UI test coverage.
 
----
+## What test results mean
 
-## Running Tests
-
-```bash
-# All unit tests
-pnpm test
-
-# E2e tests (Playwright)
-pnpm test:e2e
-
-# Integration tests (Testcontainers)
-pnpm test:integration
-
-# Watch mode (unit tests)
-pnpm exec vitest
-
-# Playwright with UI mode
-pnpm exec playwright test --ui
-```
-
----
-
-## CI Integration
-
-Tests run automatically on every PR via GitHub Actions. See `.github/workflows/ci.yml`.
-
-Playwright reports are uploaded as artifacts and available in the Actions tab.
+Unit tests cover utility, agent-runtime, MCP, UI-model, and integration helper behavior. The repository also has Playwright specs for the IDE shell. This documentation does not claim those suites were run in the current workspace. Release acceptance still needs clean-machine workflows on each target OS, including Docker-dependent tests where supported.

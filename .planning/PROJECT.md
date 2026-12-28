@@ -1,125 +1,66 @@
-# LORD IDE
+# LORD IDE — Project Status
 
-## What This Is
+**Status snapshot:** 2026-12-28. This file describes code paths currently present; it does not claim that builds, tests, or installers were run during this review.
 
-LORD (**L**ayer of **O**rchestrated **R**ational **D**evelopment) is an **agent-first coding IDE** for professional developers: a standalone desktop app (Windows, macOS, Linux) where writing code, chatting with specialized agents, running a CLI agent in the terminal, connecting tools via MCP, and shipping tests all live in one product.
+## Product goal
 
-It is not an AI plugin bolted onto an editor. The agent runtime is the core. Developers open a project, see and edit their code, and either work themselves or hand work to agents that operate autonomously in that workspace. They can use LORD’s free/built-in agents, bring their own agents with API keys (or local models), and connect every useful external app through a large MCP hub.
+LORD is intended to be a local DevOps-first IDE. Developers should be able to change application code and operations configuration, run relevant checks and infrastructure previews, approve risky remote actions, and inspect evidence that the deployed system is healthy.
 
-LORD is positioned against Void, Zed, Cursor, Kiro, Devin, PearAI, Hermes, Antigravity, OpenHands, and Trae — aiming to sit at the **pinnacle of agentic development**: more complete agent surface than Cursor-class tools, and **faster** than other IDEs people actually use.
+## Implemented code paths
 
-## Core Value
+- Electron desktop main/preload plus a Next.js/React IDE renderer using Monaco.
+- Workspace open/read/write/list, search, Git status/diff/stage/unstage/commit, and terminal routes.
+- Provider-backed streaming agent sessions for Architect, Code, Test, DevOps, and Research roles.
+- Workspace context file reads, list/search tools, proposed file edits, and user-initiated apply.
+- MCP catalog and stdio process management, tool discovery, and tool-call dispatch for running servers.
+- Stdio LSP client configured for TypeScript/JavaScript, Python, Rust, Go, C, and C++.
+- DevOps integrations including Docker, Kubernetes/Helm, CI systems, Terraform/OpenTofu, secrets, observability, FinOps, Trivy, Checkov, and Syft.
+- Playwright utilities, Node Testcontainers factories/runner, .NET `dotnet test` execution and fixture generation.
+- Rust CLI utility for search, index, heuristic symbol extraction, line-window reads, and diffs.
 
-A developer opens a real project in LORD and agents complete work in that workspace — edit, test, automate, connect tools — **faster** than any competing IDE, on a native Zed-derived UI.
+## Known implementation gaps
 
-## Requirements
+1. **Language graph:** no Tree-sitter layer, DevOps-specific LSP set, or cross-language links from app symbols/config through deployment and telemetry.
+2. **Agent operations:** workspace/MCP tools exist, but DevOps and test actions are not yet exposed through a single typed, risk-tiered agent tool contract.
+3. **Lifecycle artifact:** no persisted record currently unifies user input, tool calls, grouped diffs, scan/SBOM output, infrastructure plans, approvals, provenance, and post-deploy signals.
+4. **Safety and evidence:** root/command guards cover important cases but are not a complete sandbox or permission engine. Deployment approval and runtime proof are not implemented as a unified workflow.
+5. **Language editor wiring:** the LSP API supports status/open/change/diagnostics/hover/completion/definition, while the editor currently wires diagnostics only. The editor request omits the selected workspace root.
+6. **Security tool breadth:** Trivy/Checkov/Syft wrappers exist. Grype, OSV-Scanner, Semgrep, Cosign, Falco, and Tetragon are not integrated.
+7. **Validation/release:** the `@lord/testing` integration script path disagrees with the tracked integration test directory. Cross-platform clean-machine acceptance is not established by the presence of release scripts.
+8. **Named council orchestration:** the ten-member Rayed Council registry and routing scaffolding exist, but the main UI/runtime still uses five legacy roles. Per-agent LLM selection, parallel council execution, shared versioned context, and enforced tool grants are not yet integrated.
 
-### Validated
+## Next major steps
 
-(None yet — ship to validate)
+### 1. DevOps-aware language layer
 
-### Active
+Prioritize useful operational grammars and local language servers alongside application-language support. Build a graph of evidence-backed relationships between application settings, YAML/Helm, Terraform, policies, pipelines, and runtime queries. Start with one language/runtime slice and keep parser/LSP facts distinct from inferred links.
 
-- [ ] Native, GPU-accelerated editor UX built from **Zed source (GPUI)** so UI speed is a first-class product property, not an afterthought
-- [ ] Full coding IDE: open folder, view/write/edit code, language intelligence, terminal, git-class workflow
-- [ ] Agent sidebar with multiple specialized agents (Architect, Code, Test, DevOps, Research, Custom) in one session surface
-- [ ] Autonomous agent work in the open workspace (read/write code, not chat-only)
-- [ ] Built-in CLI agent **`claw`** (claw-code Rust harness) in LORD’s terminal
-- [ ] Exceptional **agent skills** library at the backend core (not optional plugins): build, review, ship, spec, webperf, simplify, custom Markdown skills
-- [ ] BYOA: user API keys and/or local models; plus LORD-provided agents for free/basic use
-- [ ] Massive MCP hub: filesystem, git/forges, databases, cloud, chat, project management, browser, search, custom servers
-- [ ] Testing as core: Microsoft Playwright (web test + automation) and Testcontainers for Node and .NET
-- [ ] Public API registry inside the IDE (browse/search/connect, agent-aware)
-- [ ] Industry-ready DX: easiest path from install → first file → first agent task
-- [ ] Production launch: test thoroughly, then website for local downloads (Win/macOS/Linux standalone)
+### 2. Reviewable lifecycle runs
 
-### Out of Scope
+Define typed tool contracts and risk classes (`read`, `local-write`, `remote-mutate`). Persist a run artifact containing inputs, tool calls, diffs, diagnostics, scan/SBOM outputs, plans, approvals, artifact identities, and post-deploy checks. Require explicit approval for remote mutation and evidence before completion.
 
-- **Electron/Void as the shipping editor kernel** — Void remains a reference for VS Code-class agent/IDE patterns and extracted source, not the speed path. Electron cannot beat Zed at raw UI speed.
-- **Cloud-only / Devin-style hosted workspace as the product** — LORD is a local standalone IDE first; agents run with the developer’s machine and keys.
-- **Shipping “website IDE only” as v1** — browser IDE may exist later; the product people download is the desktop app.
-- **Paying per-token as the only way to use agents** — BYOA and local models are first-class; “free LORD agents” must not lock the product behind a bill.
+### 3. One complete vertical slice
 
-## Context
+Choose one stack (for example, a containerized API plus Compose or staging Kubernetes + Terraform + Prometheus). Make code/config changes, checks, plan/diff, approval, deploy, rollback context, and health proof work end to end. Harden the local API and release workflow before adding broad integration count.
 
-### Product intent
+### 4. Flagship multi-agent feature: Rayed Council orchestration
 
-Every major IDE today treats AI as a sidebar afterthought. LORD inverts that: agents, skills, MCP, CLI, and tests are the runtime; the editor is the high-speed surface those agents act through.
+After the three foundation steps, implement Rayed as the LLM-backed orchestrator for the nine named specialists. Users choose the provider/model globally, per agent, or by routing policy. Rayed plans a dependency-aware task graph; the scheduler runs independent tasks concurrently; all members access a versioned shared run context and typed event/artifact store; a central broker enforces grants and risk tiers; and Rayed integrates results with required test/security review and lifecycle evidence. The complete roles, model policy, context strategy, concurrency, safety, ML scope, and acceptance criteria are documented in [council-orchestration.md](../lord-ide/docs/council-orchestration.md).
 
-The user was explicit: **do not water this down**. No “demo shell first, real IDE later.” Build an IDE that is powerful **and** faster than anything available online. “Everything is clean” means the README vision is the spec, not a backlog of nice-to-haves to defer out of fear.
+## Product constraints
 
-### Speed
+- Desktop and local workspace access are the primary product path.
+- Provider choice should remain flexible; the offline `lord-free` mirror must not be described as a local generative model.
+- Keep human review for file proposals and explicit approval for remote mutations.
+- Preserve the Rust + GPUI high-performance editor as the intended product destination; describe the existing Rust search/index utilities separately from that planned editor kernel.
+- Keep the extensible IDE shell, Rust CLI engine, automated browser testing, public API hub, broad MCP ecosystem, and workspace synchronization in the long-term product scope, with implementation status labeled accurately.
+- Treat catalogs and adapter classes as integration capability, not proof of a validated workflow.
+- Treat the Rayed Council as a flagship future capability; a named registry or routing helper is not a completed multi-agent orchestration system.
 
-“Faster than any other IDE” is **raw UI speed plus agentic loop speed**.
+## Supporting documents
 
-- **UI speed:** Use the **raw Zed codebase** (GPUI, Rust) as the editor foundation. That is the only honest path to competing with (and beating) Zed-class frame times. Void/Electron is the wrong kernel for this claim.
-- **Agentic speed:** Skills, MCP, `claw`, fewer round-trips, agents that actually edit the tree — winning the time from intent to merged change.
-- **Language/tooling speed:** User offered to install full language toolchains on their **core platform** (Python, Rust, Java, C++, JavaScript, TypeScript, and others) so LORD can assume real compilers/runtimes exist for maximum local speed — not a toy sandbox.
-
-### What already exists in this workspace
-
-This repo is a **greenfield product with large local references**, not a finished IDE.
-
-- `lord-ide/` — current TypeScript monorepo sketch (Electron + React layout, agent-runtime packages, MCP hub stubs, Playwright/Testcontainers packages, CLI/`claw` wiring, website stub, placeholder `0.1.0` dist artifacts). Treat as **product/architecture notes and package boundaries**, not the shipping editor.
-- `extracted/zed` (and `extracted/zed-ps`) — **primary editor kernel source** to learn from and build on for UI speed.
-- `extracted/void` — VS Code-fork reference for extensions, agent sidebar UX, Electron IDE completeness.
-- `extracted/claw-code` — Rust CLI agent harness for `claw`.
-- `extracted/playwright` — web testing/automation core.
-- `extracted/testcontainers-node` and `extracted/testcontainers-dotnet` — containerized Node/.NET test infra.
-- `extracted/agent-skills` — skills format and library patterns to bake into the backend.
-- `extracted/public-apis` — public API catalog for the in-IDE registry.
-- Zips of the same sources at repo root.
-
-### Competitive frame (user language)
-
-Same class of agentic frameworks/products: Hermes, PearAI, Devin, Cursor, Kiro, Antigravity, OpenHands, Trae — plus Void and Zed as editor DNA. LORD’s bet is **Zed speed + Cursor/Devin-class agency + Void-complete IDE + MCP/skills/tests as core**.
-
-### README stack (intent; kernel decision overrides Electron)
-
-| Layer | Intent |
-|---|---|
-| Editor UI | Zed / GPUI (Rust) — **locked for speed** |
-| Void | Reference: VS Code-class features, agent UX, extension thinking |
-| CLI agent | claw-code (Rust) |
-| Agent runtime / skills | First-class backend (TS or Rust as research decides) |
-| MCP | `@modelcontextprotocol/sdk` + huge connector set |
-| Web testing | Microsoft Playwright |
-| Container testing | Testcontainers Node + .NET |
-| Public APIs | In-IDE registry |
-| Desktop packaging | Native Zed-style distribution for Win/macOS/Linux |
-| Website | Download site (e.g. Next.js) after the app is real |
-
-## Constraints
-
-- **Speed**: UI must be Zed-class (GPUI). Agent loop must feel faster than Cursor-class tools. Do not “add AI” in a way that janks the editor.
-- **Kernel**: Shipping editor is **Zed-derived native**, not the current Electron `lord-ide` window. Existing TS packages may survive as agent/MCP/testing/website layers if they do not cap UI speed.
-- **Platform**: Standalone local apps — Windows, macOS, Linux. User is on Windows 10/11 now; all three are launch targets.
-- **Agent surface**: Sidebar multi-agent chat + terminal `claw` + BYOA keys + LORD-provided agents. Skills configured at core backend.
-- **MCP**: Treat as a product pillar — connect every app that is reasonably possible, not a handful of demo servers.
-- **Testing**: Playwright and Testcontainers (Node + .NET) are core, not marketplace extensions.
-- **Public APIs**: First-class IDE feature, agent-aware.
-- **Launch path**: Build → test in-product → production quality → marketing/download website. Do not launch a site for a hollow binary.
-- **License intent (README)**: Core MIT; package-level licenses as needed. Open core is part of the story.
-- **Local toolchains**: User is willing to install language runtimes on the core/dev platform so language support and native tooling can be real, not mocked.
-- **Honesty**: Do not claim Void/Electron will be the fastest IDE. Speed claim is backed by Zed source + agent-loop engineering.
-
-## Key Decisions
-
-| Decision | Rationale | Outcome |
-|----------|-----------|---------|
-| Agent-first IDE, not AI-on-editor | User: pinnacle of agentic development; agents are the runtime | — Pending |
-| Zed raw source for editor UI speed | Only path to “faster than any other IDE” on frames; user explicit | — Pending |
-| Void as reference, not shipping kernel | Void/Electron cannot win raw UI speed; still the richest VS Code-class pattern library | — Pending |
-| Full vision is the product, not a deferred demo | “Everything is clean, let’s build an IDE” — no watering down | — Pending |
-| `claw` CLI agent in the terminal (claw-code) | Same agentic power in terminal as sidebar | — Pending |
-| BYOA + LORD-provided agents | Keys/local models + free built-in path | — Pending |
-| MCP hub as core | Connect every possible app for exceptional task help | — Pending |
-| Playwright + Testcontainers Node/.NET as core | Industry-ready testing, not plugins | — Pending |
-| Public API registry in-IDE | Research agent + codegen against real APIs | — Pending |
-| Skills at backend core | Exceptional agent skills preconfigured, Markdown-authorable | — Pending |
-| Desktop Win/macOS/Linux then website | Local standalone is the product; site is distribution | — Pending |
-| Existing `lord-ide` TS sketch is not the editor | Keep as agent/MCP/web notes; do not ship Electron as LORD | — Pending |
-| Language toolchains on core platform | User will install Python, Rust, Java, C++, JS/TS, others for max speed | — Pending |
-
----
-*Last updated: 2026-09-14 after initialization*
+- [Requirement status](./REQUIREMENTS.md)
+- [Root README](../README.md)
+- [Architecture](../lord-ide/docs/architecture.md)
+- [Rayed Council implementation scope](../lord-ide/docs/council-orchestration.md)
+- [Master handoff](../LORD_IDE_MASTER_AGENT_HANDOFF.md)

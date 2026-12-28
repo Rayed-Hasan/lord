@@ -1,83 +1,58 @@
-# Getting Started with LORD IDE
+# Getting started
 
-## Prerequisites
+## Requirements
 
-| Tool | Version | Why |
-|---|---|---|
-| Node.js | 20+ | Runtime for the IDE, agents and build system |
-| pnpm | 9+ | Package manager (workspace-aware) |
-| Rust | stable | Builds the `claw` CLI agent (optional for dev) |
-| Docker | any recent | Testcontainers integration tests (optional) |
-| Git | any recent | Source control |
+| Tool | Needed for |
+|---|---|
+| Node.js 20+ | Workspace apps and packages |
+| pnpm 9+ | Monorepo install and scripts |
+| Git | Source-control panel and repository workflows |
+| Rust stable | Building the `claw` and `lord-zed-core` binaries |
+| Docker | Node/.NET Testcontainers workflows |
+| Language servers | Optional diagnostics for languages supported by the LSP client |
 
-## Quickstart (development)
+## Run the IDE in development
+
+From the repository’s `lord-ide` directory:
 
 ```bash
-git clone https://github.com/lordide/lord-ide.git
-cd lord-ide
-
-# Install everything
 pnpm install
-
-# Build all packages (core → extensions → mcp-hub → agent-runtime → ...)
 pnpm build:packages
-
-# Run the web IDE at http://localhost:3000
 pnpm dev:web
+```
 
-# Run the marketing website at http://localhost:3001
-pnpm dev:website
+The IDE renderer is at `http://localhost:3000`. To open the Electron shell, leave the web server running and start this in a second terminal:
 
-# Run the desktop shell (needs the web dev server on :3000, or build:web first)
+```bash
 pnpm dev:desktop
 ```
 
-## The `claw` CLI agent
+The desktop development command loads the renderer from `localhost:3000`. The website is separate and runs at `http://localhost:3001`:
 
 ```bash
-# Build the native claw binary (Rust). Places it on claw-bin/ and
-# apps/desktop/resources/bin/ for desktop packaging.
-pnpm build:claw
-
-# Chat with LORD agents from any terminal
-pnpm --filter @lord/cli build
-node packages/cli/dist/bin/lord.js ask "explain this repo" --agent code
-node packages/cli/dist/bin/lord.js chat
-node packages/cli/dist/bin/lord.js apis weather
-node packages/cli/dist/bin/lord.js mcp list
+pnpm dev:website
 ```
 
-`claw` itself is the Rust binary from [claw-code](https://github.com/ultraworkers/claw-code).
-LORD's `lord claw …` command delegates to it when installed.
+## Providers
 
-## AI providers (BYOA)
+Open Settings → Providers to configure a model provider. Supported provider adapters in the runtime include Anthropic, OpenAI, Google, Groq, Mistral, Cohere, Ollama, and OpenAI-compatible endpoints. `lord-free` tries LORD’s hosted endpoint and falls back to a deterministic offline explanatory response if the request fails. The offline fallback is not a local generative model.
 
-LORD works out of the box with the **free tier** (online, graceful offline fallback).
-To use your own models, open **Settings → Providers** in the IDE, or set config:
+See [BYOA](./byoa.md) for configuration details.
 
-```jsonc
-// ~/.lord-ide/config.json
-{
-  "defaultProvider": "anthropic",
-  "providers": [
-    { "provider": "anthropic", "apiKey": "sk-ant-...", "model": "claude-3-5-sonnet-20241022" },
-    { "provider": "openai",    "apiKey": "sk-...",     "model": "gpt-4o" },
-    { "provider": "ollama",    "baseUrl": "http://localhost:11434", "model": "llama3.2" }
-  ]
-}
-```
+## Rust utilities
 
-Supported: Anthropic, OpenAI, Google Gemini, Groq, Mistral, Cohere, Ollama (local),
-any OpenAI-compatible endpoint, LORD Free.
+`pnpm build:claw` invokes the claw build script. The desktop app can also use a `claw` binary staged in its resources. `lord-zed-core` is a separate small utility binary for search/index/symbol/diff operations. Neither binary replaces the TypeScript agent runtime or provides a GPUI editor.
 
-## Testing infrastructure
+## Tests
 
 ```bash
-pnpm test            # unit tests (vitest, all packages)
-pnpm test:e2e        # Playwright end-to-end suites
-pnpm test:integration  # Testcontainers-based integration tests (needs Docker)
+pnpm test
+pnpm test:e2e
+pnpm test:integration
 ```
 
-## Project layout
+The integration test script currently has a path mismatch; see [Testing](./testing.md) before relying on its result.
 
-See [architecture.md](./architecture.md) for the full tour of the monorepo.
+## Workspace layout
+
+See [Architecture](./architecture.md) for package responsibilities, request paths, language support, and implementation limits.

@@ -444,6 +444,22 @@ export function IDEShell() {
                 settings={settings}
                 workspaceRoot={workspaceRoot || undefined}
                 activeFilePath={activeTab?.path}
+                onFileApplied={(filePath, content) => {
+                  setTabs((prev) => {
+                    const exists = prev.some((t) => t.path === filePath);
+                    if (exists) {
+                      return prev.map((t) =>
+                        t.path === filePath ? { ...t, content, dirty: false } : t,
+                      );
+                    }
+                    const label = filePath.split('/').pop() ?? filePath;
+                    return [
+                      ...prev,
+                      { id: filePath, label, path: filePath, language: 'typescript', content, dirty: false },
+                    ];
+                  });
+                  setActiveTabId(filePath);
+                }}
               />
             </div>
           </>

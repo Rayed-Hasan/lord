@@ -1,57 +1,42 @@
-# BYOA — Bring Your Own Agent
+# BYOA providers
 
-Use any model you already have. LORD's provider layer speaks nine provider
-types; all stream token-by-token into the sidebar, CLI and terminal.
+The agent runtime has provider adapters for Anthropic, OpenAI, Google, Groq, Mistral, Cohere, Ollama, and OpenAI-compatible endpoints, plus `lord-free`.
 
-## Configuring providers
+## Configuration
 
-**UI:** Settings → Providers → add key + model.
-
-**Config file** (`~/.lord-ide/config.json`):
-
-```jsonc
-{
-  "defaultProvider": "anthropic",
-  "providers": [
-    { "provider": "anthropic", "model": "claude-3-5-sonnet-20241022", "apiKey": "sk-ant-..." },
-    { "provider": "openai",    "model": "gpt-4o",                     "apiKey": "sk-..." },
-    { "provider": "google",    "model": "gemini-2.0-flash",           "apiKey": "..." },
-    { "provider": "groq",      "model": "llama-3.3-70b-versatile",    "apiKey": "gsk_..." },
-    { "provider": "mistral",   "model": "codestral-latest",           "apiKey": "..." },
-    { "provider": "cohere",    "model": "command-r-plus",             "apiKey": "..." },
-    { "provider": "ollama",    "model": "qwen2.5-coder",              "baseUrl": "http://localhost:11434" },
-    { "provider": "openai-compatible", "model": "your-model", "baseUrl": "http://localhost:1234/v1" }
-  ]
-}
-```
-
-**Programmatic:**
+The IDE settings panel configures the provider for sidebar requests. Provider configuration can also be supplied to `AgentRuntime`:
 
 ```ts
 import { AgentRuntime } from '@lord/agent-runtime';
 
-const runtime = new AgentRuntime();
-runtime.setProviderConfig({
-  provider: 'openai',
-  apiKey: process.env.OPENAI_API_KEY,
-  model: 'gpt-4o',
+const runtime = new AgentRuntime({
+  initialProviders: [
+    {
+      provider: 'openai',
+      apiKey: process.env.OPENAI_API_KEY,
+      model: 'gpt-4o',
+    },
+  ],
 });
 ```
 
-## Behaviors worth knowing
+Use a provider’s own supported model identifiers. Local Ollama and custom OpenAI-compatible endpoints use `baseUrl`.
 
-- **Validation is lazy.** A bad key fails on first use, not at startup.
-- **Fallback is automatic.** If your provider errors (network, quota, bad
-  key), the runtime retries against LORD Free and prepends a note explaining
-  the failure. You're never stuck.
-- **Local models are first-class.** Ollama and any OpenAI-compatible server
-  (LM Studio, vLLM, llama.cpp) work with zero cloud dependency.
-- **Keys stay local.** Config lives in your home directory; nothing is sent
-  to LORD's servers except LORD Free traffic itself.
+```ts
+runtime.setProviderConfig({
+  provider: 'ollama',
+  baseUrl: 'http://localhost:11434',
+  model: 'llama3.2',
+});
+```
 
-## Free tier
+## Runtime behavior
 
-`lord-free` routes to LORD's hosted endpoint when online. With no network it
-degrades to an offline mirror that still explains capabilities and next steps
-— the IDE remains fully functional offline (skills, MCP filesystem/git tools,
-test runners and the API registry all work without a connection).
+- The runtime constructs a provider on first use and caches it by provider/model.
+- Provider failures fall back to `lord-free` and add a note to the reply.
+- `lord-free` first requests `LORD_FREE_ENDPOINT` (default: `https://api.lordide.dev/v1/chat/stream`) with a 10-second timeout. If that request fails, it returns a deterministic offline explanation. The fallback is not a local foundation model and does not perform real model reasoning.
+- In the web IDE, settings are sent to the local `/api/agent` route as part of each request. Avoid running the development server on an untrusted network; the app’s local API and command routes are intended for a local developer environment.
+
+## Credentials
+
+Provider keys should be treated as secrets. The settings UI stores its settings locally in browser/Electron storage, while the API route receives a provider config for the request. Confirm the current storage and deployment boundary before using sensitive production credentials. MCP server credentials are passed to spawned child processes.

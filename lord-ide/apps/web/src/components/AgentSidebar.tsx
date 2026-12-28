@@ -95,12 +95,22 @@ function generateId() {
 
 // ─── Component ────────────────────────────────────────────────────────────────
 
+interface ProposedEditItem {
+  id: string;
+  path: string;
+  originalContent: string;
+  proposedContent: string;
+  engine: 'fast' | 'slow';
+  applied: boolean;
+}
+
 interface AgentSidebarProps {
   onClose: () => void;
   onOpenSettings?: () => void;
   settings?: IdeSettings;
   workspaceRoot?: string;
   activeFilePath?: string;
+  onFileApplied?: (filePath: string, content: string) => void;
 }
 
 export function AgentSidebar({
@@ -109,6 +119,7 @@ export function AgentSidebar({
   settings,
   workspaceRoot,
   activeFilePath,
+  onFileApplied,
 }: AgentSidebarProps) {
   const [sessions, setSessions] = useState<AgentSession[]>([
     { id: 'default', agentType: 'code', label: 'Code', messages: [] },
@@ -121,6 +132,7 @@ export function AgentSidebar({
   const [showSkills, setShowSkills] = useState(false);
   const [attachActiveFile, setAttachActiveFile] = useState(true);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [proposedEdits, setProposedEdits] = useState<ProposedEditItem[]>([]);
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -226,6 +238,9 @@ export function AgentSidebar({
             } else if (event === 'delta' && typeof data.delta === 'string') {
               full += data.delta;
               setStreamingContent(full);
+            } else if (event === 'proposed_edits' && Array.isArray(data.edits)) {
+              const incoming = data.edits as ProposedEditItem[];
+              setProposedEdits((prev) => [...prev, ...incoming]);
             } else if (event === 'error' && typeof data.message === 'string') {
               full += `\n\n⚠️ ${data.message}`;
               setStreamingContent(full);
@@ -504,6 +519,58 @@ export function AgentSidebar({
 
         <div ref={messagesEndRef} />
       </div>
+
+      {/* Proposed Edits Review & Apply Strip */}
+      {proposedEdits.length > 0 && (
+        <div className="px-3 py-2 border-t border-border bg-card flex flex-col gap-2 max-h-48 overflow-y-auto shrink-0">
+          <span className="text-ui-xs font-semibold text-foreground uppercase tracking-wider">
+            Proposed Edits ({proposedEdits.filter((e) => !e.applied).length} pending)
+          </span>
+          {proposedEdits.map((edit) => (
+            <div key={edit.id} className="border border-border rounded p-2 bg-background text-ui-xs flex flex-col gap-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-mono text-foreground truncate">{edit.path}</span>
+                <span className="text-foreground-subtle uppercase">{edit.engine}</span>
+              </div>
+              <div className="flex items-center gap-1.5">
+                {!edit.applied ? (
+                  <button
+                    onClick={async () => {
+                      const res = await fetch('/api/files', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                          file: edit.path,
+                          content: edit.proposedContent,
+                          ...(workspaceRoot ? { root: workspaceRoot } : {}),
+                        }),
+                      });
+                      const data = (await res.json()) as { ok?: boolean };
+                      if (data.ok) {
+                        setProposedEdits((prev) =>
+                          prev.map((p) => (p.id === edit.id ? { ...p, applied: true } : p)),
+                        );
+                        onFileApplied?.(edit.path, edit.proposedContent);
+                      }
+                    }}
+                    className="px-2 py-0.5 rounded bg-success text-success-foreground font-medium"
+                  >
+                    Apply to Workspace
+                  </button>
+                ) : (
+                  <span className="text-success font-medium">Applied</span>
+                )}
+                <button
+                  onClick={() => setProposedEdits((prev) => prev.filter((p) => p.id !== edit.id))}
+                  className="px-2 py-0.5 rounded bg-surface border border-border text-foreground-subtle hover:text-foreground"
+                >
+                  Dismiss
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
 
       {/* Skills & @file Context bar */}
       <div className="px-3 py-1.5 border-t border-border shrink-0">
