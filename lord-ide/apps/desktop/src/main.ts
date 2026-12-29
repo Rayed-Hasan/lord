@@ -26,6 +26,11 @@ import { homedir } from 'os';
 
 const isDev = process.env.NODE_ENV === 'development';
 const isMac = process.platform === 'darwin';
+// The GPUI native editor is an experimental perf surface, not a product UI.
+// The Electron + Next.js + Monaco shell is the single product interface;
+// the Rust engine (lord-zed-core) remains the shared service layer.
+const nativeEditorEnabled =
+  isDev || process.env['LORD_ENABLE_NATIVE_EDITOR'] === '1';
 
 let mainWindow: BrowserWindow | null = null;
 let runtime: AgentRuntime | null = null;
@@ -129,12 +134,16 @@ function buildApplicationMenu(): void {
     {
       label: 'View',
       submenu: [
-        {
-          label: 'Open Native Editor',
-          accelerator: 'CmdOrCtrl+Shift+E',
-          click: () => void launchNativeEditor(),
-        },
-        { type: 'separator' as const },
+        ...(nativeEditorEnabled
+          ? [
+              {
+                label: 'Open Native Editor (Experimental)',
+                accelerator: 'CmdOrCtrl+Shift+E',
+                click: () => void launchNativeEditor(),
+              },
+              { type: 'separator' as const },
+            ]
+          : []),
         { role: 'reload' as const },
         { role: 'forceReload' as const },
         { type: 'separator' as const },
@@ -220,7 +229,17 @@ app.on('before-quit', () => {
 ipcMain.handle('lord:get-platform', () => process.platform);
 ipcMain.handle('lord:get-version', () => app.getVersion());
 ipcMain.handle('lord:workspace:get', () => activeWorkspaceRoot);
-ipcMain.handle('lord:native-editor:open', () => launchNativeEditor());
+ipcMain.handle('lord:native-editor:open', () => {
+  if (!nativeEditorEnabled) {
+    dialog.showErrorBox(
+      'Native Editor Disabled',
+      'The GPUI native editor is an experimental perf surface. ' +
+        'Set LORD_ENABLE_NATIVE_EDITOR=1 to enable it.',
+    );
+    return;
+  }
+  return launchNativeEditor();
+});
 ipcMain.handle('lord:workspace:open-folder', async () => {
   const win = mainWindow;
   const result = win

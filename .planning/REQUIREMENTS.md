@@ -23,7 +23,7 @@
 | Public API registry | Partial | Local registry/search/snippet package, web route, runtime search method, and `lord apis` command exist. Research-agent automatic registry lookup and the full intended catalog/agent-aware integration remain. |
 | Cross-language DevOps graph | Partial | `devops-graph` extracts explicit evidence edges (env-var reads, Compose env writes, Terraform outputs, SQL/PromQL/LogQL references) with file/line locations and confidence; unsupported or inferred links are labeled. No Tree-sitter layer or ML classification yet. |
 | Lifecycle run artifact | Not implemented | No persistent four-stage record for change, checks/plans, approved deploy, and post-deploy proof. |
-| Native GPUI editor | Not implemented | `lord-zed-core` provides utilities, not a Zed/GPUI UI kernel. |
+| Native GPUI editor | Experimental, not a product UI | `lord-zed-core` provides the Rust engine (rope buffers, index, search, service client). The GPUI window launches behind `LORD_ENABLE_NATIVE_EDITOR=1`/dev only; Electron + Monaco is the single product shell. |
 | Production release acceptance | Not established | Scripts/config exist; clean-machine install/upgrade and acceptance evidence are still required. |
 
 The full quality roadmap for all nine industry-readiness challenge areas and the V1/V2/V3 release gates is in [INDUSTRY-READINESS.md](./INDUSTRY-READINESS.md). This matrix reports current code status; that roadmap defines future acceptance criteria.

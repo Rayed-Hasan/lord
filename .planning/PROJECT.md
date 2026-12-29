@@ -54,7 +54,7 @@ After the three foundation steps, implement Rayed as the LLM-backed orchestrator
 - Desktop and local workspace access are the primary product path.
 - Provider choice should remain flexible; the offline `lord-free` mirror must not be described as a local generative model.
 - Keep human review for file proposals and explicit approval for remote mutations.
-- Preserve the Rust + GPUI high-performance editor as the intended product destination; describe the existing Rust search/index utilities separately from that planned editor kernel.
+- Electron + Next.js + Monaco is the single product UI (same architecture as VS Code/Cursor/Windsurf/Trae). The Rust `lord-zed-core` engine remains the shared performance layer; the GPUI native editor window is experimental, dev/flag-gated (`LORD_ENABLE_NATIVE_EDITOR=1`), and not a product surface.
 - Keep the extensible IDE shell, Rust CLI engine, automated browser testing, public API hub, broad MCP ecosystem, and workspace synchronization in the long-term product scope, with implementation status labeled accurately.
 - Treat catalogs and adapter classes as integration capability, not proof of a validated workflow.
 - Treat the Rayed Council as a flagship future capability; a named registry or routing helper is not a completed multi-agent orchestration system.

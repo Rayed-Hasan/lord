@@ -15,11 +15,13 @@ Electron main process
             ├─ agent SSE route → AgentRuntime
             ├─ file, Git, terminal, LSP, testing, and DevOps routes
             └─ packages used by the renderer and runtime
-Rust + GPUI native editor (launchable from the Electron View menu)
+Rust + GPUI native editor (experimental; dev/flag-gated, see below)
   ├─ rope-backed editor buffers and viewport rendering
   ├─ workspace tree, tabs/splits, and independent panels
   └─ HTTP adapters to the embedded renderer's existing local API routes
 ```
+
+**Product UI decision:** Electron + Next.js + Monaco is the single product interface (the same architecture as VS Code/Cursor/Windsurf/Trae). The GPUI native editor is an experimental performance surface only — it is hidden from the packaged View menu and its IPC entry point unless `NODE_ENV=development` or `LORD_ENABLE_NATIVE_EDITOR=1` is set. The Rust `lord-zed-core` engine (rope buffers, workspace index, search, service client) remains the shared performance layer regardless of which UI consumes it.
 
 Electron + Next.js + Monaco remains the default product shell and renderer. `native/lord-zed-core` now contains the existing command-line Rust utility, a reusable Rust editor-core library, and a GPUI native editor executable. The editor core owns in-memory editing (rope-backed buffers, atomic edit transactions, undo/redo, save-state tracking, UTF-8/UTF-16 BOM-aware file bytes, original line-ending preservation, Unicode grapheme cursor movement, and line-window reads). The GPUI app provides a workspace tree, tabs and split panes, file save, search, Git, terminal/task execution, tests, diagnostics, and an agent panel through local web API routes. It is an initial native surface, not a replacement for Monaco yet: syntax highlighting, native IME/composition, and full selection/caret rendering still need implementation and validation.
 
@@ -31,7 +33,7 @@ The Electron `window.lord` bridge in [`apps/desktop/src/preload.ts`](../apps/des
 
 The CLI accepts the same tagged JSON action used by the Rust client on stdin: `lord-zed-core service http://127.0.0.1:3000` with a request such as `{"action":"gitStatus","root":"C:\\work\\repo"}`. Supported `action` values are `search`, `gitStatus`, `gitDiff`, `gitStage`, `gitUnstage`, `gitCommit`, `terminal`, `test`, `diagnostics`, and `agent`; their payload fields and HTTP endpoint mappings are defined by `ServiceAction` in `native/lord-zed-core/src/native_services.rs`. Only loopback HTTP(S) origins are accepted. The JSON contract is documented and typed on Rust callers, but it is not yet generated from a language-neutral schema, and desktop IPC methods are not yet all routed through it.
 
-Build the native executable from `lord-ide/` with `cargo build --manifest-path native/lord-zed-core/Cargo.toml --bin lord-native-editor`, or run `npm run build:native` in `apps/desktop` to build and copy it to `resources/bin`. The Electron View menu exposes **Open Native Editor** after the executable is built. Native packaging currently supports the host OS only; cross-compilation and clean-machine installer acceptance remain outstanding.
+Build the native executable from `lord-ide/` with `cargo build --manifest-path native/lord-zed-core/Cargo.toml --bin lord-native-editor`, or run `npm run build:native` in `apps/desktop` to build and copy it to `resources/bin`. The Electron View menu exposes **Open Native Editor (Experimental)** only in development or when `LORD_ENABLE_NATIVE_EDITOR=1`. Native packaging currently supports the host OS only; cross-compilation and clean-machine installer acceptance remain outstanding.
 
 Run `cargo run --release --manifest-path native/lord-zed-core/Cargo.toml --example editor_bench` from `lord-ide/` to measure median open, edit, viewport, undo, and save timings on a generated 24 MB / 1,000,001-line fixture. The latest multi-run baseline on this Windows dev host measured open 96.77 ms, edit 0.005 ms, 40-line viewport 0.013 ms, undo 0.002 ms, and save 63.52 ms. Initial same-host regression watchpoints are 220 ms open, 1 ms edit, 1 ms viewport, 1 ms undo, and 175 ms save for that exact fixture. These local watchpoints are not user-facing latency guarantees; validate on target hardware and real project files before adopting cross-machine budgets or making a sub-10 ms promise.
 
