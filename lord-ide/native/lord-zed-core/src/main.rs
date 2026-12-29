@@ -6,6 +6,7 @@ use std::env;
 use std::fs;
 use std::io::{self, Read};
 use std::path::Path;
+use lord_editor_core::native_services::{LordServiceClient, ServiceAction};
 
 const IGNORED_DIRS: &[&str] = &[
     "node_modules",
@@ -210,6 +211,35 @@ fn cmd_diff_stdin() {
     );
 }
 
+fn cmd_service(service_url: &str) {
+    let mut request = String::new();
+    if let Err(error) = io::stdin().read_to_string(&mut request) {
+        eprintln!("Cannot read service request from stdin: {error}");
+        std::process::exit(1);
+    }
+    let action: ServiceAction = match serde_json::from_str(&request) {
+        Ok(action) => action,
+        Err(error) => {
+            eprintln!("Invalid service action JSON: {error}");
+            std::process::exit(1);
+        }
+    };
+    let client = match LordServiceClient::new(service_url) {
+        Ok(client) => client,
+        Err(error) => {
+            eprintln!("{error}");
+            std::process::exit(1);
+        }
+    };
+    match client.execute(&action) {
+        Ok(output) => println!("{output}"),
+        Err(error) => {
+            eprintln!("{error}");
+            std::process::exit(1);
+        }
+    }
+}
+
 fn main() {
     let args: Vec<String> = env::args().collect();
     match args.get(1).map(String::as_str) {
@@ -240,8 +270,21 @@ fn main() {
             let file = args.get(2).map(String::as_str).unwrap_or("");
             cmd_symbols(file);
         }
+        Some("service") => {
+            let service_url = args
+                .get(2)
+                .cloned()
+                .or_else(|| env::var("LORD_SERVICE_URL").ok());
+            match service_url {
+                Some(url) => cmd_service(&url),
+                None => {
+                    eprintln!("service requires a loopback URL or LORD_SERVICE_URL");
+                    std::process::exit(1);
+                }
+            }
+        }
         _ => {
-            eprintln!("Usage: lord-zed-core <version|search|rope|diff|index|symbols>");
+            eprintln!("Usage: lord-zed-core <version|search|rope|diff|index|symbols|service>");
             std::process::exit(1);
         }
     }

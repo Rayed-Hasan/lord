@@ -15,9 +15,25 @@ Electron main process
             ├─ agent SSE route → AgentRuntime
             ├─ file, Git, terminal, LSP, testing, and DevOps routes
             └─ packages used by the renderer and runtime
+Rust + GPUI native editor (launchable from the Electron View menu)
+  ├─ rope-backed editor buffers and viewport rendering
+  ├─ workspace tree, tabs/splits, and independent panels
+  └─ HTTP adapters to the embedded renderer's existing local API routes
 ```
 
-The app is Electron + Next.js + Monaco. `native/lord-zed-core` is a command-line Rust utility invoked by the core package when a binary is available. It implements search, file indexing, simple line-oriented symbol extraction, line-window reads, and line diffs. It is not a GPUI editor or a Zed-derived rendering kernel.
+Electron + Next.js + Monaco remains the default product shell and renderer. `native/lord-zed-core` now contains the existing command-line Rust utility, a reusable Rust editor-core library, and a GPUI native editor executable. The editor core owns in-memory editing (rope-backed buffers, atomic edit transactions, undo/redo, save-state tracking, UTF-8/UTF-16 BOM-aware file bytes, original line-ending preservation, Unicode grapheme cursor movement, and line-window reads). The GPUI app provides a workspace tree, tabs and split panes, file save, search, Git, terminal/task execution, tests, diagnostics, and an agent panel through local web API routes. It is an initial native surface, not a replacement for Monaco yet: syntax highlighting, native IME/composition, and full selection/caret rendering still need implementation and validation.
+
+## Native editor boundary
+
+The editor core is intentionally independent of filesystem access, agent runtime, Git, terminal, diagnostics providers, and DevOps actions. Consumers open bytes through `EditorBuffer::from_bytes`, apply byte-offset `Edit` transactions, request `line_window` slices for viewport rendering, and serialize with `to_bytes`; edits use UTF-8 byte offsets and must land on character boundaries. `line_for_byte_offset` and `byte_offset_for_line` provide line/offset mapping. Cursor movement is grapheme-aware. UTF-8, UTF-8 with BOM, and BOM-marked UTF-16 LE/BE are supported; detected CR, LF, and CRLF terminators are retained per line through edits and undo/redo. New LF edits adopt the buffer's predominant line-ending style.
+
+The Electron `window.lord` bridge in [`apps/desktop/src/preload.ts`](../apps/desktop/src/preload.ts) exposes workspace selection, native-editor launch, agent sessions/streaming, MCP controls, terminal commands, testing, DevOps/Heretic actions, and public-API search. Electron passes the selected workspace and the embedded Next server's actual loopback URL to the native process; development mode uses `http://127.0.0.1:3000`. The Rust `LordServiceClient` adapts the typed `ServiceAction` contract to the existing `/api/workspace`, `/api/terminal`, `/api/testing`, `/api/lsp`, and `/api/agent` HTTP routes. The GPUI app and Rust CLI both use this client, so service execution shares the web server's agent, Git, terminal, diagnostics, and runner implementations rather than duplicating them.
+
+The CLI accepts the same tagged JSON action used by the Rust client on stdin: `lord-zed-core service http://127.0.0.1:3000` with a request such as `{"action":"gitStatus","root":"C:\\work\\repo"}`. Supported `action` values are `search`, `gitStatus`, `gitDiff`, `gitStage`, `gitUnstage`, `gitCommit`, `terminal`, `test`, `diagnostics`, and `agent`; their payload fields and HTTP endpoint mappings are defined by `ServiceAction` in `native/lord-zed-core/src/native_services.rs`. Only loopback HTTP(S) origins are accepted. The JSON contract is documented and typed on Rust callers, but it is not yet generated from a language-neutral schema, and desktop IPC methods are not yet all routed through it.
+
+Build the native executable from `lord-ide/` with `cargo build --manifest-path native/lord-zed-core/Cargo.toml --bin lord-native-editor`, or run `npm run build:native` in `apps/desktop` to build and copy it to `resources/bin`. The Electron View menu exposes **Open Native Editor** after the executable is built. Native packaging currently supports the host OS only; cross-compilation and clean-machine installer acceptance remain outstanding.
+
+Run `cargo run --release --manifest-path native/lord-zed-core/Cargo.toml --example editor_bench` from `lord-ide/` to measure median open, edit, viewport, undo, and save timings on a generated 24 MB / 1,000,001-line fixture. The latest multi-run baseline on this Windows dev host measured open 96.77 ms, edit 0.005 ms, 40-line viewport 0.013 ms, undo 0.002 ms, and save 63.52 ms. Initial same-host regression watchpoints are 220 ms open, 1 ms edit, 1 ms viewport, 1 ms undo, and 175 ms save for that exact fixture. These local watchpoints are not user-facing latency guarantees; validate on target hardware and real project files before adopting cross-machine budgets or making a sub-10 ms promise.
 
 ## Packages
 

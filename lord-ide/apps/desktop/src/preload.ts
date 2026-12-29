@@ -8,6 +8,7 @@ const lordAPI = {
   getVersion: (): Promise<string> => ipcRenderer.invoke('lord:get-version'),
   workspaceGet: (): Promise<string> => ipcRenderer.invoke('lord:workspace:get'),
   workspaceOpenFolder: (): Promise<string | null> => ipcRenderer.invoke('lord:workspace:open-folder'),
+  nativeEditorOpen: (): Promise<void> => ipcRenderer.invoke('lord:native-editor:open'),
   openExternal: (url: string): Promise<void> => ipcRenderer.invoke('lord:open-external', url),
 
   // Agent runtime

@@ -147,6 +147,7 @@ Useful commands include `pnpm build:web`, `pnpm build:desktop`, `pnpm test`, `pn
 
 - [Implementation status](.planning/PROJECT.md)
 - [Requirements status](.planning/REQUIREMENTS.md)
+- [Industry readiness roadmap](.planning/INDUSTRY-READINESS.md)
 - [Architecture](lord-ide/docs/architecture.md)
 - [Agent runtime](lord-ide/docs/agents.md)
 - [Testing](lord-ide/docs/testing.md)

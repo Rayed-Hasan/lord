@@ -26,6 +26,8 @@
 | Native GPUI editor | Not implemented | `lord-zed-core` provides utilities, not a Zed/GPUI UI kernel. |
 | Production release acceptance | Not established | Scripts/config exist; clean-machine install/upgrade and acceptance evidence are still required. |
 
+The full quality roadmap for all nine industry-readiness challenge areas and the V1/V2/V3 release gates is in [INDUSTRY-READINESS.md](./INDUSTRY-READINESS.md). This matrix reports current code status; that roadmap defines future acceptance criteria.
+
 ## Priority sequence
 
 1. DevOps language support and evidence-backed code/config/runtime relationships.

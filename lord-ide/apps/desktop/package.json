@@ -10,10 +10,11 @@
     "typecheck": "tsc --noEmit",
     "test": "echo \"(desktop e2e covered by @lord/testing)\" && exit 0",
     "clean": "rimraf dist release",
-    "package": "npm run build && electron-builder",
-    "package:win": "npm run build && electron-builder --win",
-    "package:mac": "npm run build && electron-builder --mac",
-    "package:linux": "npm run build && electron-builder --linux"
+    "build:native": "node scripts/build-native-editor.mjs",
+    "package": "npm run build:native && npm run build && electron-builder",
+    "package:win": "npm run build:native -- --platform=win32 && npm run build && electron-builder --win",
+    "package:mac": "npm run build:native -- --platform=darwin && npm run build && electron-builder --mac",
+    "package:linux": "npm run build:native -- --platform=linux && npm run build && electron-builder --linux"
   },
   "dependencies": {
     "@lord/agent-runtime": "workspace:*",

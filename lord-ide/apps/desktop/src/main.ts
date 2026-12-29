@@ -4,6 +4,7 @@
 
 import { app, BrowserWindow, ipcMain, shell, Menu, dialog } from 'electron';
 import { createServer, type Server } from 'http';
+import { spawn } from 'child_process';
 import { existsSync } from 'fs';
 import { join, resolve } from 'path';
 import { autoUpdater } from 'electron-updater';
@@ -30,6 +31,7 @@ let mainWindow: BrowserWindow | null = null;
 let runtime: AgentRuntime | null = null;
 let embeddedServer: Server | null = null;
 let activeWorkspaceRoot: string = process.cwd();
+let rendererServiceUrl: string | null = isDev ? 'http://127.0.0.1:3000' : null;
 
 async function startEmbeddedRendererServer(rendererDir: string): Promise<string> {
   const nextModulePath = require.resolve('next', { paths: [rendererDir, process.cwd()] });
@@ -56,7 +58,9 @@ async function startEmbeddedRendererServer(rendererDir: string): Promise<string>
       embeddedServer = server;
       const addr = server.address();
       const port = typeof addr === 'object' && addr ? addr.port : 3000;
-      resolveUrl(`http://127.0.0.1:${port}`);
+      const url = `http://127.0.0.1:${port}`;
+      rendererServiceUrl = url;
+      resolveUrl(url);
     });
   });
 }
@@ -125,6 +129,12 @@ function buildApplicationMenu(): void {
     {
       label: 'View',
       submenu: [
+        {
+          label: 'Open Native Editor',
+          accelerator: 'CmdOrCtrl+Shift+E',
+          click: () => void launchNativeEditor(),
+        },
+        { type: 'separator' as const },
         { role: 'reload' as const },
         { role: 'forceReload' as const },
         { type: 'separator' as const },
@@ -210,6 +220,7 @@ app.on('before-quit', () => {
 ipcMain.handle('lord:get-platform', () => process.platform);
 ipcMain.handle('lord:get-version', () => app.getVersion());
 ipcMain.handle('lord:workspace:get', () => activeWorkspaceRoot);
+ipcMain.handle('lord:native-editor:open', () => launchNativeEditor());
 ipcMain.handle('lord:workspace:open-folder', async () => {
   const win = mainWindow;
   const result = win
@@ -224,6 +235,57 @@ ipcMain.handle('lord:workspace:open-folder', async () => {
   }
   return activeWorkspaceRoot;
 });
+
+async function launchNativeEditor(): Promise<void> {
+  if (!rendererServiceUrl) {
+    dialog.showErrorBox(
+      'Native Editor Unavailable',
+      'The web service is not available. Start the LORD renderer and try again.',
+    );
+    return;
+  }
+
+  const executable = process.platform === 'win32' ? 'lord-native-editor.exe' : 'lord-native-editor';
+  const packagedPath = join(process.resourcesPath, 'bin', executable);
+  const developmentPath = resolve(
+    app.getAppPath(),
+    '..',
+    '..',
+    'native',
+    'lord-zed-core',
+    'target',
+    'debug',
+    executable,
+  );
+  const binaryPath = app.isPackaged
+    ? packagedPath
+    : existsSync(developmentPath)
+      ? developmentPath
+      : join(app.getAppPath(), 'resources', 'bin', executable);
+
+  if (!existsSync(binaryPath)) {
+    dialog.showErrorBox(
+      'Native Editor Not Built',
+      `Build the native editor before launching it:\n\n${binaryPath}`,
+    );
+    return;
+  }
+
+  const child = spawn(
+    binaryPath,
+    ['--root', activeWorkspaceRoot, '--service-url', rendererServiceUrl],
+    {
+      cwd: activeWorkspaceRoot,
+      detached: true,
+      stdio: 'ignore',
+      windowsHide: true,
+    },
+  );
+  child.once('error', (error) => {
+    dialog.showErrorBox('Could Not Launch Native Editor', error.message);
+  });
+  child.unref();
+}
 ipcMain.handle('lord:open-external', (_event, url: string) => {
   if (typeof url === 'string' && /^https?:\/\//.test(url)) {
     return shell.openExternal(url);

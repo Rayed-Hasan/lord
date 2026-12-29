@@ -59,6 +59,7 @@ After the three foundation steps, implement Rayed as the LLM-backed orchestrator
 
 ## Supporting documents
 
+- [Industry readiness roadmap: nine challenges and V1/V2/V3 gates](./INDUSTRY-READINESS.md)
 - [Requirement status](./REQUIREMENTS.md)
 - [Root README](../README.md)
 - [Architecture](../lord-ide/docs/architecture.md)
