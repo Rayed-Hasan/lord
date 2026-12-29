@@ -1,0 +1,7 @@
+#include <windows.h>
+
+// Embed the application manifest so comctl32 v6 (TaskDialogIndirect and
+// themed controls) is bound at load time. Without it Windows resolves
+// comctl32.dll to the v5.82 system copy and the process fails to start
+// with STATUS_ENTRYPOINT_NOT_FOUND (0xC0000139).
+1 RT_MANIFEST "lord-native-editor.manifest"
