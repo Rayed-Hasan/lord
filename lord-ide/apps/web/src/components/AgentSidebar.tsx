@@ -348,7 +348,7 @@ export function AgentSidebar({
       <div className="flex items-center justify-between px-3 h-10 border-b border-border shrink-0">
         <div className="flex items-center gap-2">
           <Sparkles size={13} style={{ color: meta.color }} />
-          <span className="text-ui-xs font-semibold uppercase tracking-widest text-foreground-subtle">
+          <span className="text-ui-xs font-medium text-foreground-subtle">
             Agents
           </span>
         </div>
@@ -523,14 +523,14 @@ export function AgentSidebar({
       {/* Proposed Edits Review & Apply Strip */}
       {proposedEdits.length > 0 && (
         <div className="px-3 py-2 border-t border-border bg-card flex flex-col gap-2 max-h-48 overflow-y-auto shrink-0">
-          <span className="text-ui-xs font-semibold text-foreground uppercase tracking-wider">
+          <span className="text-ui-xs font-medium text-foreground">
             Proposed Edits ({proposedEdits.filter((e) => !e.applied).length} pending)
           </span>
           {proposedEdits.map((edit) => (
             <div key={edit.id} className="border border-border rounded p-2 bg-background text-ui-xs flex flex-col gap-1.5">
               <div className="flex items-center justify-between gap-2">
                 <span className="font-mono text-foreground truncate">{edit.path}</span>
-                <span className="text-foreground-subtle uppercase">{edit.engine}</span>
+                <span className="text-foreground-subtle font-mono text-ui-2xs bg-tag px-1 rounded">{edit.engine}</span>
               </div>
               <div className="flex items-center gap-1.5">
                 {!edit.applied ? (

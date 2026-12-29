@@ -100,7 +100,7 @@ export function DevOpsPanel() {
       </div>
 
       <label className="flex flex-col gap-1">
-        <span className="text-ui-xs text-foreground-subtle uppercase tracking-wider">Tool</span>
+        <span className="text-ui-xs text-foreground-subtle font-medium">Tool</span>
         <select
           value={tool}
           onChange={(e) => setTool(e.target.value as DevOpsTool)}
@@ -137,7 +137,7 @@ export function DevOpsPanel() {
       </div>
 
       <div className="flex flex-col gap-1">
-        <div className="flex items-center gap-1.5 text-ui-xs text-foreground-subtle uppercase tracking-wider">
+        <div className="flex items-center gap-1.5 text-ui-xs font-medium text-foreground-subtle">
           <Terminal size={12} />
           <span>Output</span>
         </div>

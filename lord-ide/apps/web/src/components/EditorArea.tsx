@@ -345,8 +345,33 @@ export function EditorArea({
               path={activeTab.path ?? activeTab.label}
               language={activeTab.language}
               value={activeTab.content}
-              theme="vs-dark"
+              theme="lord-dark"
               beforeMount={(monaco) => {
+                monaco.editor.defineTheme('lord-dark', {
+                  base: 'vs-dark',
+                  inherit: true,
+                  rules: [
+                    { token: 'comment', foreground: '6b6b6b', fontStyle: 'italic' },
+                    { token: 'keyword', foreground: 'c8a97e' },
+                    { token: 'string', foreground: '7ee2a8' },
+                    { token: 'number', foreground: 'f59e0b' },
+                    { token: 'type', foreground: '7fb0d4' },
+                    { token: 'function', foreground: 'd4d4d4' },
+                    { token: 'variable', foreground: 'd4d4d4' },
+                  ],
+                  colors: {
+                    'editor.background': '#0d0d0d',
+                    'editor.foreground': '#d4d4d4',
+                    'editor.lineHighlightBackground': '#141414',
+                    'editorLineNumber.foreground': '#6b6b6b',
+                    'editorCursor.foreground': '#c8a97e',
+                    'editor.selectionBackground': '#2a2d2e',
+                    'editor.inactiveSelectionBackground': '#1f1f1f',
+                    'editorWidget.background': '#1a1a1a',
+                    'editorWidget.border': '#2d2d2d',
+                    'minimap.background': '#0d0d0d',
+                  },
+                });
                 registerOperationalGrammars(monaco);
                 if (!lspProvidersRegistered) {
                   lspProvidersRegistered = true;

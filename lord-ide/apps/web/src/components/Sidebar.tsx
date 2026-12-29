@@ -50,7 +50,7 @@ export function Sidebar({
     <div className="w-full h-full bg-sidebar border-r border-border flex flex-col overflow-hidden">
       {/* Panel header */}
       <div className="flex items-center justify-between px-3 h-9 border-b border-border shrink-0 select-none">
-        <span className="text-ui-xs font-semibold uppercase tracking-wider text-foreground-subtle">
+        <span className="text-ui-xs font-medium text-foreground-subtle">
           {panel === 'explorer' && 'Explorer'}
           {panel === 'search' && 'Search'}
           {panel === 'git' && 'Source Control'}
@@ -212,7 +212,7 @@ function FileExplorer({
       <div className="flex items-center justify-between px-2 h-6 bg-header border-b border-border">
         <button
           onClick={() => setWorkspaceOpen((v) => !v)}
-          className="flex items-center gap-1 text-ui-xs font-bold uppercase tracking-wider text-foreground"
+          className="flex items-center gap-1 text-ui-xs font-medium text-foreground"
         >
           {workspaceOpen ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
           <span>{workspaceName}</span>
@@ -236,7 +236,7 @@ function FileExplorer({
       <div className="border-t border-border shrink-0">
         <button
           onClick={() => setOutlineOpen((v) => !v)}
-          className="w-full flex items-center gap-1 px-2 h-6 text-ui-xs font-bold uppercase tracking-wider text-foreground-subtle hover:text-foreground bg-header"
+          className="w-full flex items-center gap-1 px-2 h-6 text-ui-xs font-medium text-foreground-subtle hover:text-foreground bg-header"
         >
           {outlineOpen ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
           <span>Outline</span>
@@ -261,7 +261,7 @@ function FileExplorer({
       <div className="border-t border-border shrink-0">
         <button
           onClick={() => setTimelineOpen((v) => !v)}
-          className="w-full flex items-center gap-1 px-2 h-6 text-ui-xs font-bold uppercase tracking-wider text-foreground-subtle hover:text-foreground bg-header"
+          className="w-full flex items-center gap-1 px-2 h-6 text-ui-xs font-medium text-foreground-subtle hover:text-foreground bg-header"
         >
           {timelineOpen ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
           <span>Timeline</span>
@@ -420,7 +420,7 @@ function GitPanel({ workspaceRoot, onOpenFile }: { workspaceRoot?: string; onOpe
       </div>
 
       <div className="flex flex-col gap-1">
-        <span className="text-foreground-subtle uppercase tracking-wider font-semibold">
+        <span className="text-ui-xs font-medium text-foreground-subtle">
           Changes ({changes.length})
         </span>
         {changes.length === 0 ? (
@@ -458,7 +458,7 @@ function GitPanel({ workspaceRoot, onOpenFile }: { workspaceRoot?: string; onOpe
 
       {commits.length > 0 && (
         <div className="flex flex-col gap-1 pt-1 border-t border-border">
-          <span className="text-foreground-subtle uppercase tracking-wider font-semibold">Recent Commits</span>
+          <span className="text-ui-xs font-medium text-foreground-subtle">Recent Commits</span>
           {commits.map((c) => (
             <div key={c} className="truncate font-mono text-foreground-subtle">
               {c}

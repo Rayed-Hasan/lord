@@ -168,7 +168,7 @@ export function Terminal({ onClose, workspaceRoot, problems = [] }: TerminalProp
             <button
               key={id}
               onClick={() => setActiveBottomTab(id)}
-              className={`text-ui-xs uppercase tracking-wider h-8 border-b-2 transition-colors ${
+              className={`text-ui-xs font-medium h-8 border-b-2 transition-colors ${
                 activeBottomTab === id
                   ? 'border-brand text-foreground font-medium'
                   : 'border-transparent text-foreground-subtle hover:text-foreground'

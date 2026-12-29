@@ -57,7 +57,7 @@ export function OutlinePanel() {
             className="flex items-center justify-between px-2 py-1 rounded hover:bg-surface-hover cursor-pointer"
           >
             <div className="flex items-center gap-2 truncate">
-              <span className="text-ui-xs uppercase px-1 rounded bg-brand/15 text-brand font-mono">
+              <span className="text-ui-2xs px-1 rounded bg-brand/15 text-brand font-mono">
                 {sym.kind.slice(0, 3)}
               </span>
               <span className="text-foreground truncate">{sym.name}</span>
