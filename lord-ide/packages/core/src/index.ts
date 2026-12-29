@@ -41,6 +41,10 @@ export * from './diagnostics/index.js';
 // Phase 10 — Auto-update
 export * from './updater/index.js';
 
+// Language intelligence & DevOps evidence graph
+export * from './language-intelligence/index.js';
+export * from './devops-graph/index.js';
+
 // Native Rust Speed Engine (Zed-inspired) & General LSP Client & Security Guard
 export * from './native/zed-core.js';
 export * from './lsp/client.js';

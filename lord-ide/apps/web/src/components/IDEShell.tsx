@@ -43,6 +43,23 @@ const INITIAL_TABS: EditorTab[] = [
 
 type MenuKey = 'File' | 'Edit' | 'Selection' | 'View' | 'Go' | 'Run' | 'Terminal' | 'Help';
 
+function guessLanguage(filePath: string): string {
+  const name = filePath.split('/').pop()?.toLowerCase() ?? '';
+  const ext = name.includes('.') ? name.slice(name.lastIndexOf('.')) : '';
+  const byExt: Record<string, string> = {
+    '.ts': 'typescript', '.tsx': 'typescript', '.js': 'javascript', '.jsx': 'javascript',
+    '.py': 'python', '.rs': 'rust', '.go': 'go', '.c': 'c', '.h': 'c', '.cpp': 'cpp', '.hpp': 'cpp',
+    '.json': 'json', '.md': 'markdown', '.css': 'css', '.html': 'html',
+    '.yaml': 'yaml', '.yml': 'yaml', '.toml': 'ini',
+    '.tf': 'hcl', '.tfvars': 'hcl', '.hcl': 'hcl',
+    '.sh': 'shell', '.bash': 'shell', '.ps1': 'powershell', '.psm1': 'powershell',
+    '.sql': 'sql', '.rego': 'rego', '.promql': 'promql', '.logql': 'logql',
+  };
+  if (byExt[ext]) return byExt[ext]!;
+  if (/^dockerfile(\.|$)/.test(name) || name.endsWith('.dockerfile')) return 'dockerfile';
+  return 'plaintext';
+}
+
 export function IDEShell() {
   const [agentSidebarOpen, setAgentSidebarOpen] = useState(true);
   const [terminalOpen, setTerminalOpen] = useState(true);
@@ -406,6 +423,7 @@ export function IDEShell() {
             activeTabId={activeTabId}
             fontSize={settings.fontSize}
             workspaceName={workspaceName}
+            workspaceRoot={workspaceRoot || undefined}
             onSelectTab={setActiveTabId}
             onCloseTab={closeTab}
             onChangeContent={changeTabContent}
@@ -455,7 +473,7 @@ export function IDEShell() {
                     const label = filePath.split('/').pop() ?? filePath;
                     return [
                       ...prev,
-                      { id: filePath, label, path: filePath, language: 'typescript', content, dirty: false },
+                      { id: filePath, label, path: filePath, language: guessLanguage(filePath), content, dirty: false },
                     ];
                   });
                   setActiveTabId(filePath);

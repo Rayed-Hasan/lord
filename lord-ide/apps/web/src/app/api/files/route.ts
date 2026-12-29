@@ -3,8 +3,8 @@
 // POST /api/files { file, content } (save file)
 
 import { readdir, readFile, stat, writeFile } from 'fs/promises';
-import { basename, extname, resolve } from 'path';
-import { resolvePathInsideRoot, validateWorkspaceRoot } from '@lord/core';
+import { basename, resolve } from 'path';
+import { detectMonacoLanguage, resolvePathInsideRoot, validateWorkspaceRoot } from '@lord/core';
 
 const DEFAULT_WORKSPACE_ROOT = resolve(process.cwd(), '../..');
 
@@ -19,27 +19,7 @@ function safeResolve(workspaceRoot: string, relOrAbs: string): string {
 const IGNORED = new Set(['node_modules', '.next', '.git', '.turbo', 'dist', 'target', 'extracted', 'graphify-out']);
 
 function detectLanguage(filePath: string): string {
-  const ext = extname(filePath).toLowerCase();
-  const map: Record<string, string> = {
-    '.ts': 'typescript',
-    '.tsx': 'typescript',
-    '.js': 'javascript',
-    '.jsx': 'javascript',
-    '.mjs': 'javascript',
-    '.json': 'json',
-    '.md': 'markdown',
-    '.css': 'css',
-    '.html': 'html',
-    '.py': 'python',
-    '.rs': 'rust',
-    '.yml': 'yaml',
-    '.yaml': 'yaml',
-    '.toml': 'ini',
-    '.sh': 'shell',
-    '.ps1': 'powershell',
-    '.sql': 'sql',
-  };
-  return map[ext] ?? 'plaintext';
+  return detectMonacoLanguage(filePath);
 }
 
 export async function GET(request: Request) {

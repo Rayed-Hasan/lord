@@ -6,9 +6,9 @@
 |---|---|---|
 | Desktop IDE shell | Implemented, needs release validation | Electron main/preload and shared web renderer exist; clean-machine platform acceptance is not established. |
 | Workspace files | Implemented, needs boundary/UI validation | File list/read/write and root/path guards exist; browser-only folder selection does not add its path to the allowlist. |
-| Monaco editor | Implemented | Tabs, edit/save, and built-in JS/TS validation. No native GPUI renderer. |
+| Monaco editor | Implemented | Tabs, edit/save, built-in JS/TS validation, Monarch grammars for operational languages, and LSP hover/completion/definition. No native GPUI renderer. |
 | Git and terminal | Implemented, needs hardening | Git status/diff/stage/unstage/commit and terminal routes exist; pattern blocking is not a general sandbox. |
-| Language intelligence | Partial | Generic stdio LSP setup for JS/TS, Python, Rust, Go, C/C++; editor currently uses diagnostics only and omits selected root from LSP requests. |
+| Language intelligence | Partial | Unified contribution registry plus stdio LSP client for app and operational languages (Terraform/HCL, YAML, Dockerfile, shell, Rego, SQL, PromQL, LogQL); editor wires diagnostics, hover, completion, and definition with workspace-root scoping. Real-server acceptance and DAP sessions are not yet validated. |
 | Agent roles and streaming | Implemented | Five prompt roles, sessions, SSE route, provider adapters. UI session state is not persisted across restarts. |
 | Agent workspace loop | Implemented, needs broader workflow validation | File context, read/list/search, proposed edits, and apply UI exist. DevOps/test dispatchers are not fully exposed as typed agent tools. |
 | Named Rayed Council | Partial scaffolding | Ten named members, persona prompts, declared tool grants, legacy-role mappings, and workflow routing exist. Full per-agent LLM routing, parallel execution, versioned shared context, and enforced grants are not integrated into the main UI/runtime. See [council scope](../lord-ide/docs/council-orchestration.md). |
@@ -21,7 +21,7 @@
 | Node Testcontainers | Partial | Factories and runner exist; Docker availability and representative service tests need validation. |
 | .NET Testcontainers | Partial | `dotnet test` execution exists; generated fixture templates still contain placeholder assertions. |
 | Public API registry | Partial | Local registry/search/snippet package, web route, runtime search method, and `lord apis` command exist. Research-agent automatic registry lookup and the full intended catalog/agent-aware integration remain. |
-| Cross-language DevOps graph | Not implemented | No Tree-sitter layer or links across app code, environment config, infrastructure, policy, and telemetry. |
+| Cross-language DevOps graph | Partial | `devops-graph` extracts explicit evidence edges (env-var reads, Compose env writes, Terraform outputs, SQL/PromQL/LogQL references) with file/line locations and confidence; unsupported or inferred links are labeled. No Tree-sitter layer or ML classification yet. |
 | Lifecycle run artifact | Not implemented | No persistent four-stage record for change, checks/plans, approved deploy, and post-deploy proof. |
 | Native GPUI editor | Not implemented | `lord-zed-core` provides utilities, not a Zed/GPUI UI kernel. |
 | Production release acceptance | Not established | Scripts/config exist; clean-machine install/upgrade and acceptance evidence are still required. |

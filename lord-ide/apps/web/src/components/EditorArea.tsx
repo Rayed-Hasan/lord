@@ -2,8 +2,11 @@
 
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { X, ChevronRight, FileCode2, Save, Sparkles, Check, Loader2 } from 'lucide-react';
+import { registerLspProviders, registerOperationalGrammars, type LspRequestContext } from '@/lib/lsp-monaco';
+
+let lspProvidersRegistered = false;
 
 const MonacoEditorLazy = React.lazy(() =>
   import('@monaco-editor/react').then((m) => ({ default: m.default })),
@@ -31,6 +34,7 @@ interface EditorAreaProps {
   activeTabId: string;
   fontSize?: number;
   workspaceName?: string;
+  workspaceRoot?: string;
   onSelectTab: (id: string) => void;
   onCloseTab: (id: string) => void;
   onChangeContent: (id: string, value: string) => void;
@@ -43,6 +47,7 @@ export function EditorArea({
   activeTabId,
   fontSize = 13,
   workspaceName = 'lord',
+  workspaceRoot,
   onSelectTab,
   onCloseTab,
   onChangeContent,
@@ -54,6 +59,14 @@ export function EditorArea({
   const [quickEditPrompt, setQuickEditPrompt] = useState('');
   const [quickEditLoading, setQuickEditLoading] = useState(false);
   const [pendingDiff, setPendingDiff] = useState<{ tabId: string; original: string; proposed: string } | null>(null);
+  const lspCtxRef = useRef<LspRequestContext>({});
+
+  useEffect(() => {
+    lspCtxRef.current = {
+      ...(activeTab?.path ? { filePath: activeTab.path } : {}),
+      ...(workspaceRoot ? { workspaceRoot } : {}),
+    };
+  }, [activeTab?.path, workspaceRoot]);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -71,7 +84,7 @@ export function EditorArea({
 
   useEffect(() => {
     if (!activeTab?.path || !onDiagnosticsChange) return;
-    if (['typescript', 'javascript', 'markdown', 'json', 'plaintext'].includes(activeTab.language)) return;
+    if (activeTab.language === 'plaintext' || activeTab.language === 'markdown') return;
     let cancelled = false;
     const timer = setTimeout(async () => {
       try {
@@ -83,6 +96,7 @@ export function EditorArea({
             language: activeTab.language,
             filePath: activeTab.path,
             content: activeTab.content,
+            ...(workspaceRoot ? { workspaceRoot } : {}),
           }),
         });
         const data = (await res.json()) as {
@@ -111,7 +125,7 @@ export function EditorArea({
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [activeTab?.path, activeTab?.language, activeTab?.content, onDiagnosticsChange]);
+  }, [activeTab?.path, activeTab?.language, activeTab?.content, onDiagnosticsChange, workspaceRoot]);
 
   const runQuickEdit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -333,6 +347,11 @@ export function EditorArea({
               value={activeTab.content}
               theme="vs-dark"
               beforeMount={(monaco) => {
+                registerOperationalGrammars(monaco);
+                if (!lspProvidersRegistered) {
+                  lspProvidersRegistered = true;
+                  registerLspProviders(monaco, () => lspCtxRef.current);
+                }
                 monaco.languages.typescript.typescriptDefaults.setCompilerOptions({
                   target: monaco.languages.typescript.ScriptTarget.ESNext,
                   module: monaco.languages.typescript.ModuleKind.ESNext,

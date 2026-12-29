@@ -13,27 +13,29 @@ LORD is intended to be a local DevOps-first IDE. Developers should be able to ch
 - Provider-backed streaming agent sessions for Architect, Code, Test, DevOps, and Research roles.
 - Workspace context file reads, list/search tools, proposed file edits, and user-initiated apply.
 - MCP catalog and stdio process management, tool discovery, and tool-call dispatch for running servers.
-- Stdio LSP client configured for TypeScript/JavaScript, Python, Rust, Go, C, and C++.
+- Unified language contribution registry (`@lord/core` `language-intelligence`) covering application and operational languages: TypeScript/JavaScript, Python, Rust, Go, C/C++, Terraform/HCL (terraform-ls), YAML (schema selection for Compose/Kubernetes/Helm/CI), Dockerfile, Bash/PowerShell, Rego (Regal), SQL, PromQL, and LogQL. Includes file-type IDs, TextMate scope hooks, optional Tree-sitter grammar references, schema-selection rules, task profiles, and DAP adapter slots.
+- Stdio LSP client driven by language contributions, plus a `ToolProcessManager` for LSP/DAP process lifecycle: per-workspace-root pooling, restart budgets, cancellation, and workspace-scoped isolation.
+- Evidence-backed DevOps graph (`devops-graph`) built from explicit extraction only: code reads of environment variables, Compose env writes, Terraform outputs, SQL table references, PromQL/LogQL metric references. Every edge stores source location and confidence; inferred links are labeled, never invented.
 - DevOps integrations including Docker, Kubernetes/Helm, CI systems, Terraform/OpenTofu, secrets, observability, FinOps, Trivy, Checkov, and Syft.
 - Playwright utilities, Node Testcontainers factories/runner, .NET `dotnet test` execution and fixture generation.
 - Rust CLI utility for search, index, heuristic symbol extraction, line-window reads, and diffs.
 
 ## Known implementation gaps
 
-1. **Language graph:** no Tree-sitter layer, DevOps-specific LSP set, or cross-language links from app symbols/config through deployment and telemetry.
+1. **Language graph:** partially addressed. A unified contribution format, DevOps language servers/grammars, and an explicit-evidence DevOps graph now exist, but there is still no Tree-sitter parsing layer and no ML-assisted file classification feeding the graph.
 2. **Agent operations:** workspace/MCP tools exist, but DevOps and test actions are not yet exposed through a single typed, risk-tiered agent tool contract.
 3. **Lifecycle artifact:** no persisted record currently unifies user input, tool calls, grouped diffs, scan/SBOM output, infrastructure plans, approvals, provenance, and post-deploy signals.
 4. **Safety and evidence:** root/command guards cover important cases but are not a complete sandbox or permission engine. Deployment approval and runtime proof are not implemented as a unified workflow.
-5. **Language editor wiring:** the LSP API supports status/open/change/diagnostics/hover/completion/definition, while the editor currently wires diagnostics only. The editor request omits the selected workspace root.
+5. **Language editor wiring:** resolved for the web renderer. The editor now sends the selected workspace root, wires diagnostics plus LSP hover/completion/definition providers, and registers Monarch grammars for HCL, Dockerfile, Rego, PromQL, LogQL, PowerShell, and SQL. YAML schema association and DAP debug sessions are not yet wired into the UI.
 6. **Security tool breadth:** Trivy/Checkov/Syft wrappers exist. Grype, OSV-Scanner, Semgrep, Cosign, Falco, and Tetragon are not integrated.
 7. **Validation/release:** the `@lord/testing` integration script path disagrees with the tracked integration test directory. Cross-platform clean-machine acceptance is not established by the presence of release scripts.
 8. **Named council orchestration:** the ten-member Rayed Council registry and routing scaffolding exist, but the main UI/runtime still uses five legacy roles. Per-agent LLM selection, parallel council execution, shared versioned context, and enforced tool grants are not yet integrated.
 
 ## Next major steps
 
-### 1. DevOps-aware language layer
+### 1. DevOps-aware language layer (in progress)
 
-Prioritize useful operational grammars and local language servers alongside application-language support. Build a graph of evidence-backed relationships between application settings, YAML/Helm, Terraform, policies, pipelines, and runtime queries. Start with one language/runtime slice and keep parser/LSP facts distinct from inferred links.
+The unified contribution format, operational language servers/grammars, and the explicit-evidence code→config→infrastructure graph are implemented. Remaining work: Tree-sitter parsing where grammars exist, YAML schema association and override UI, DAP debug wiring, ML-based file-type *suggestions* (labeled, non-authoritative), and end-to-end validation on a representative service workspace.
 
 ### 2. Reviewable lifecycle runs
 

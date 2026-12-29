@@ -5,6 +5,8 @@
 import { spawn, type ChildProcess } from 'child_process';
 import { pathToFileURL } from 'url';
 import { resolve } from 'path';
+import { languageContribution, detectLanguageContribution } from '../language-intelligence/contributions.js';
+import type { LanguageContribution } from '../language-intelligence/types.js';
 
 export interface LspServerSpec {
   language: string;
@@ -31,6 +33,27 @@ export const LSP_SERVERS: Record<string, LspServerSpec> = {
   typescript: { language: 'typescript', command: 'typescript-language-server', args: ['--stdio'] },
   javascript: { language: 'javascript', command: 'typescript-language-server', args: ['--stdio'] },
 };
+
+function specFromContribution(lang: LanguageContribution): LspServerSpec | null {
+  if (!lang.lsp) return null;
+  return {
+    language: lang.id,
+    command: lang.lsp.command,
+    args: lang.lsp.args,
+  };
+}
+
+export function resolveLspSpec(languageOrFile: string): LspServerSpec | null {
+  const direct = LSP_SERVERS[languageOrFile];
+  if (direct) return direct;
+  const contribution = languageContribution(languageOrFile);
+  return contribution ? specFromContribution(contribution) : null;
+}
+
+export function resolveLspSpecForFile(filePath: string): LspServerSpec | null {
+  const contribution = detectLanguageContribution(filePath);
+  return contribution ? specFromContribution(contribution) : null;
+}
 
 /** Encode a JSON-RPC 2.0 message with LSP Content-Length framing. */
 export function encodeLspMessage(payload: unknown): string {
@@ -236,11 +259,17 @@ export class StdioLspClient {
 /** Manages pooled LSP clients per (language, workspaceRoot). */
 export class LspManager {
   private clients = new Map<string, StdioLspClient>();
+  private restartCounts = new Map<string, number>();
+  private readonly maxRestarts: number;
+
+  constructor(options: { maxRestarts?: number } = {}) {
+    this.maxRestarts = options.maxRestarts ?? 2;
+  }
 
   public async getClient(language: string, workspaceRoot: string): Promise<StdioLspClient | null> {
-    const spec = LSP_SERVERS[language];
+    const spec = resolveLspSpec(language);
     if (!spec) return null;
-    const key = `${language}:${resolve(workspaceRoot)}`;
+    const key = `${spec.language}:${resolve(workspaceRoot)}`;
     const existing = this.clients.get(key);
     if (existing) return existing;
 
@@ -255,8 +284,45 @@ export class LspManager {
     }
   }
 
+  /** Resolve a client by file path so extensions/filenames pick the right server. */
+  public async getClientForFile(filePath: string, workspaceRoot: string): Promise<StdioLspClient | null> {
+    const spec = resolveLspSpecForFile(filePath);
+    if (!spec) return null;
+    const key = `${spec.language}:${resolve(workspaceRoot)}`;
+    const existing = this.clients.get(key);
+    if (existing) return existing;
+
+    const count = this.restartCounts.get(key) ?? 0;
+    if (count >= this.maxRestarts) return null;
+    this.restartCounts.set(key, count + 1);
+
+    const client = new StdioLspClient(spec, workspaceRoot);
+    try {
+      await client.start();
+      this.clients.set(key, client);
+      return client;
+    } catch {
+      client.dispose();
+      return null;
+    }
+  }
+
+  /** Restart a failed client for a workspace root (bounded by maxRestarts). */
+  public async restart(language: string, workspaceRoot: string): Promise<StdioLspClient | null> {
+    const spec = resolveLspSpec(language);
+    if (!spec) return null;
+    const key = `${spec.language}:${resolve(workspaceRoot)}`;
+    const existing = this.clients.get(key);
+    if (existing) {
+      existing.dispose();
+      this.clients.delete(key);
+    }
+    return this.getClient(language, workspaceRoot);
+  }
+
   public disposeAll(): void {
     for (const c of this.clients.values()) c.dispose();
     this.clients.clear();
+    this.restartCounts.clear();
   }
 }
