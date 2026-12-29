@@ -68,9 +68,11 @@ The desktop folder picker adds the selected root to the process allowlist. The w
 
 ## Language support
 
-Monaco handles editing and built-in JavaScript/TypeScript diagnostics. `@lord/core` has a stdio LSP client configured for `typescript-language-server`, `pyright-langserver`, `rust-analyzer`, `gopls`, and `clangd` (C/C++). The API route exposes status, open/change, diagnostics, hover, completion, and definition requests. The editor currently calls the diagnostics path for non-JS languages; completion/hover/definition are not wired into editor interactions. The editor request also omits the selected workspace root, so diagnostics for a custom workspace may resolve against the server default root.
+Monaco handles editing and built-in JavaScript/TypeScript diagnostics. `@lord/core` resolves LSP servers through the unified language-contribution registry (`language-intelligence`) and speaks stdio JSON-RPC via `StdioLspClient`/`LspManager` (per-workspace pooling, restart budgets, 30s initialize window, URI-normalized diagnostics). The API route exposes status, languages, open/change, diagnostics, hover, completion, definition, and restart; the editor wires diagnostics plus hover/completion/definition providers and passes the selected workspace root.
 
-There is not yet a Tree-sitter layer, DevOps language-server set, or cross-language code-to-runtime graph.
+Configured servers: `typescript-language-server`, `pyright-langserver`, `rust-analyzer`, `gopls`, `clangd`, `terraform-ls`, `yaml-language-server`, `docker-langserver`, `bash-language-server` (diagnostics need ShellCheck), `pwsh` + PowerShell Editor Services, `regal`, `sqls`, and `promql-langserver`. Servers must be on `PATH`; `sqls` additionally needs a dialect config before it emits diagnostics, and `rust-analyzer`/`gopls` produce their richest diagnostics inside a real project. `scripts/validate-lsp.mjs` spawns every configured server against fixture files and reports handshake/diagnostic/hover status — last run: 13/13 servers started, diagnostics flowing for 11/13 (rust-analyzer and sqls need project/dialect context). LogQL intentionally has no LSP; it uses grammar highlighting plus optional Loki-aware validation.
+
+The DevOps evidence graph (`devops-graph`) links explicit code/config/infrastructure relationships — env-var reads, Compose env writes, Terraform outputs, SQL/PromQL references — with file/line locations and confidence. There is not yet a Tree-sitter layer or ML-assisted file classification.
 
 ## DevOps and security integrations
 

@@ -3,7 +3,7 @@
 // clangd, and typescript-language-server.
 
 import { spawn, type ChildProcess } from 'child_process';
-import { pathToFileURL } from 'url';
+import { fileURLToPath, pathToFileURL } from 'url';
 import { resolve } from 'path';
 import { languageContribution, detectLanguageContribution } from '../language-intelligence/contributions.js';
 import type { LanguageContribution } from '../language-intelligence/types.js';
@@ -53,6 +53,25 @@ export function resolveLspSpec(languageOrFile: string): LspServerSpec | null {
 export function resolveLspSpecForFile(filePath: string): LspServerSpec | null {
   const contribution = detectLanguageContribution(filePath);
   return contribution ? specFromContribution(contribution) : null;
+}
+
+/**
+ * Normalize an LSP document URI to a stable diagnostics key. Servers disagree
+ * on URI casing/encoding (e.g. `file:///C%3A/...` vs `file:///c%3A/...`), so key
+ * by resolved filesystem path instead of the raw URI string.
+ */
+function uriToKey(uri: string): string {
+  try {
+    const p = resolve(fileURLToPath(uri));
+    return process.platform === 'win32' ? p.toLowerCase() : p;
+  } catch {
+    return uri;
+  }
+}
+
+function fileToKey(filePath: string, workspaceRoot: string): string {
+  const p = resolve(workspaceRoot, filePath);
+  return process.platform === 'win32' ? p.toLowerCase() : p;
 }
 
 /** Encode a JSON-RPC 2.0 message with LSP Content-Length framing. */
@@ -141,6 +160,8 @@ export class StdioLspClient {
     });
 
     const rootUri = pathToFileURL(resolve(this.workspaceRoot)).toString();
+    // Node-based servers (yaml-language-server, PSES) can take >10s to answer
+    // initialize on cold start, so allow a generous window here.
     await this.request('initialize', {
       processId: process.pid,
       rootUri,
@@ -151,7 +172,7 @@ export class StdioLspClient {
           hover: { contentFormat: ['markdown', 'plaintext'] },
         },
       },
-    });
+    }, 30_000);
     this.notify('initialized', {});
     this.initialized = true;
   }
@@ -172,7 +193,7 @@ export class StdioLspClient {
     if (msg['method'] === 'textDocument/publishDiagnostics') {
       const params = (msg['params'] ?? {}) as { uri?: string; diagnostics?: LspDiagnostic[] };
       if (params.uri) {
-        this.diagnostics.set(params.uri, params.diagnostics ?? []);
+        this.diagnostics.set(uriToKey(params.uri), params.diagnostics ?? []);
       }
     }
   }
@@ -229,8 +250,7 @@ export class StdioLspClient {
   }
 
   public getDiagnostics(filePath: string): LspDiagnostic[] {
-    const uri = pathToFileURL(resolve(this.workspaceRoot, filePath)).toString();
-    return this.diagnostics.get(uri) ?? [];
+    return this.diagnostics.get(fileToKey(filePath, this.workspaceRoot)) ?? [];
   }
 
   public async hover(filePath: string, line: number, character: number): Promise<unknown> {

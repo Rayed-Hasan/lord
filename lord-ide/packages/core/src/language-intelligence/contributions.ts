@@ -154,7 +154,7 @@ export const LANGUAGE_CONTRIBUTIONS: LanguageContribution[] = [
     treeSitterGrammar: 'powershell',
     lsp: {
       command: 'pwsh',
-      args: ['-NoProfile', '-Command', 'EditorServices'],
+      args: ['-NoProfile', '-Command', 'Import-Module PowerShellEditorServices; Start-EditorServices -Stdio -LogLevel Normal'],
       fileTypes: ['powershell'],
     },
     tasks: [
@@ -206,7 +206,7 @@ export const LANGUAGE_CONTRIBUTIONS: LanguageContribution[] = [
     textMateScope: 'source.promql',
     treeSitterGrammar: 'promql',
     lsp: {
-      command: 'promql-language-server',
+      command: 'promql-langserver',
       args: [],
       fileTypes: ['promql'],
     },

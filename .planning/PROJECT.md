@@ -35,7 +35,7 @@ LORD is intended to be a local DevOps-first IDE. Developers should be able to ch
 
 ### 1. DevOps-aware language layer (in progress)
 
-The unified contribution format, operational language servers/grammars, and the explicit-evidence code→config→infrastructure graph are implemented. Remaining work: Tree-sitter parsing where grammars exist, YAML schema association and override UI, DAP debug wiring, ML-based file-type *suggestions* (labeled, non-authoritative), and end-to-end validation on a representative service workspace.
+The unified contribution format, operational language servers/grammars, and the explicit-evidence code→config→infrastructure graph are implemented. Remaining work: Tree-sitter parsing where grammars exist, YAML schema association and override UI, DAP debug wiring, ML-based file-type *suggestions* (labeled, non-authoritative), and end-to-end validation on a representative service workspace. Live LSP handshake/diagnostic validation now passes for all 13 configured servers via `scripts/validate-lsp.mjs`.
 
 ### 2. Reviewable lifecycle runs
 
