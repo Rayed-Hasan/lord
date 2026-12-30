@@ -20,6 +20,7 @@ import {
 const DEFAULT_WORKSPACE_ROOT = resolve(process.cwd(), '../..');
 const sessions = new Map<string, { client: DapClient; events: DapMessage[]; name: string }>();
 const MAX_EVENTS = 500;
+const MAX_SESSIONS = 8;
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 300;
@@ -32,7 +33,20 @@ function getSession(id: string) {
   return sessions.get(id);
 }
 
+function isSameOriginRequest(req: Request): boolean {
+  const origin = req.headers.get('origin');
+  if (!origin) return false;
+  try {
+    if (new URL(origin).origin !== new URL(req.url).origin) return false;
+  } catch {
+    return false;
+  }
+  const fetchSite = req.headers.get('sec-fetch-site');
+  return fetchSite === null || fetchSite === 'same-origin';
+}
+
 export async function POST(req: NextRequest) {
+  if (!isSameOriginRequest(req)) return bad('Same-origin request required', 403);
   let body: Record<string, unknown>;
   try {
     body = (await req.json()) as Record<string, unknown>;
@@ -47,13 +61,19 @@ export async function POST(req: NextRequest) {
       case 'start': {
         const command = String(body['command'] ?? '');
         if (!command.trim()) return bad('command is required');
+        if (command.length > 256) return bad('command exceeds the 256 character limit');
+        if (sessions.size >= MAX_SESSIONS) return bad(`At most ${MAX_SESSIONS} debug sessions may run at once`, 429);
+        const rawArgs = body['args'] ?? [];
+        if (!Array.isArray(rawArgs) || rawArgs.length > 128 || rawArgs.some((arg) => typeof arg !== 'string' || arg.length > 8192)) {
+          return bad('args must be at most 128 strings, each no longer than 8192 characters');
+        }
         const cwd = validateWorkspaceRoot(
           typeof body['cwd'] === 'string' ? body['cwd'] : null,
           DEFAULT_WORKSPACE_ROOT,
         );
         const client = new DapClient({
           command,
-          args: (body['args'] as string[] | undefined) ?? [],
+          args: rawArgs as string[],
           cwd,
         });
         const sessionId = `dap-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
@@ -65,34 +85,40 @@ export async function POST(req: NextRequest) {
         await client.start();
         sessions.set(sessionId, entry);
 
-        // Standard DAP handshake: initialize, then launch/attach if configured.
-        const capabilities = await client.request('initialize', {
-          clientID: 'lord-ide',
-          clientName: 'LORD IDE',
-          adapterID: entry.name,
-          linesStartAt1: true,
-          columnsStartAt1: true,
-          pathFormat: 'path',
-        });
-        client.notify('initialized');
+        try {
+          // Standard DAP handshake: initialize, then launch/attach if configured.
+          const capabilities = await client.request('initialize', {
+            clientID: 'lord-ide',
+            clientName: 'LORD IDE',
+            adapterID: entry.name,
+            linesStartAt1: true,
+            columnsStartAt1: true,
+            pathFormat: 'path',
+          });
+          client.notify('initialized');
 
-        const launchConfig = body['launch'] as Record<string, unknown> | undefined;
-        const attachConfig = body['attach'] as Record<string, unknown> | undefined;
-        let configResult: unknown;
-        if (launchConfig) {
-          configResult = await client.request('launch', { ...launchConfig, cwd });
-        } else if (attachConfig) {
-          configResult = await client.request('attach', { ...attachConfig, cwd });
+          const launchConfig = body['launch'] as Record<string, unknown> | undefined;
+          const attachConfig = body['attach'] as Record<string, unknown> | undefined;
+          let configResult: unknown;
+          if (launchConfig) {
+            configResult = await client.request('launch', { ...launchConfig, cwd });
+          } else if (attachConfig) {
+            configResult = await client.request('attach', { ...attachConfig, cwd });
+          }
+          await client.request('configurationDone').catch(() => undefined);
+
+          return Response.json({
+            ok: true,
+            sessionId,
+            state: client.state,
+            capabilities,
+            configResult: configResult ?? null,
+          });
+        } catch (err) {
+          sessions.delete(sessionId);
+          await client.stop().catch(() => undefined);
+          throw err;
         }
-        await client.request('configurationDone').catch(() => undefined);
-
-        return Response.json({
-          ok: true,
-          sessionId,
-          state: client.state,
-          capabilities,
-          configResult: configResult ?? null,
-        });
       }
 
       case 'request': {

@@ -18,12 +18,37 @@ export interface SessionTelemetrySnapshot {
   recentEvents: TelemetryEvent[];
 }
 
+const TELEMETRY_STORAGE_KEY = 'lord.ide.telemetry.v1';
+interface PersistedTelemetrySummary {
+  version: 1;
+  startupMs: number | null;
+  lastActionLatencyMs: number | null;
+  errorCount: number;
+  failedRunsCount: number;
+}
+
 class SessionTelemetry {
   private startupMs: number | null = null;
   private lastActionLatencyMs: number | null = null;
   private errorCount = 0;
   private failedRunsCount = 0;
   private events: TelemetryEvent[] = [];
+
+  constructor() {
+    if (typeof window === 'undefined') return;
+    try {
+      const raw = window.localStorage.getItem(TELEMETRY_STORAGE_KEY);
+      if (!raw) return;
+      const saved = JSON.parse(raw) as Partial<PersistedTelemetrySummary>;
+      if (saved.version !== 1) return;
+      this.startupMs = this.validDuration(saved.startupMs);
+      this.lastActionLatencyMs = this.validDuration(saved.lastActionLatencyMs);
+      this.errorCount = this.validCount(saved.errorCount);
+      this.failedRunsCount = this.validCount(saved.failedRunsCount);
+    } catch {
+      // Corrupt or unavailable local storage must not block IDE startup.
+    }
+  }
 
   public recordStartup(ms: number): void {
     this.startupMs = Math.round(ms);
@@ -62,6 +87,35 @@ class SessionTelemetry {
   private push(ev: TelemetryEvent): void {
     this.events.push(ev);
     if (this.events.length > 50) this.events.shift();
+    this.persistSummary();
+  }
+
+  private validDuration(value: unknown): number | null {
+    return typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 3_600_000
+      ? Math.round(value)
+      : null;
+  }
+
+  private validCount(value: unknown): number {
+    return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
+      ? Math.min(value, 1_000_000_000)
+      : 0;
+  }
+
+  private persistSummary(): void {
+    if (typeof window === 'undefined') return;
+    const summary: PersistedTelemetrySummary = {
+      version: 1,
+      startupMs: this.startupMs,
+      lastActionLatencyMs: this.lastActionLatencyMs,
+      errorCount: this.errorCount,
+      failedRunsCount: this.failedRunsCount,
+    };
+    try {
+      window.localStorage.setItem(TELEMETRY_STORAGE_KEY, JSON.stringify(summary));
+    } catch {
+      // Session counters are best effort and contain no file paths or event details.
+    }
   }
 }
 

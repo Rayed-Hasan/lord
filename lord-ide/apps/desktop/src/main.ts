@@ -5,7 +5,7 @@
 import { app, BrowserWindow, ipcMain, shell, Menu, dialog } from 'electron';
 import { createServer, type Server } from 'http';
 import { spawn } from 'child_process';
-import { existsSync, readFileSync, writeFileSync } from 'fs';
+import { closeSync, existsSync, fsyncSync, openSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from 'fs';
 import { join, resolve } from 'path';
 import { autoUpdater } from 'electron-updater';
 import {
@@ -376,17 +376,109 @@ ipcMain.handle('lord:telemetry:get', () => ({
 
 ipcMain.handle('lord:session:save', (_e, payload: unknown) => {
   const file = join(app.getPath('userData'), 'lord-session.json');
-  writeFileSync(file, JSON.stringify(payload ?? {}, null, 2), 'utf8');
-  return { ok: true };
+  let temporaryFile = `${file}.${process.pid}.tmp`;
+  let fd: number | undefined;
+  try {
+    const serialized = JSON.stringify(payload ?? {});
+    if (Buffer.byteLength(serialized, 'utf8') > 12 * 1024 * 1024) {
+      return { ok: false, error: 'Session recovery data exceeds the 12 MB limit.' };
+    }
+    fd = openSync(temporaryFile, 'w', 0o600);
+    writeFileSync(fd, serialized, 'utf8');
+    fsyncSync(fd);
+    closeSync(fd);
+    fd = undefined;
+    renameSync(temporaryFile, file);
+    return { ok: true };
+  } catch (err) {
+    if (fd !== undefined) {
+      try { closeSync(fd); } catch { /* ignore close failure after the original write error */ }
+    }
+    try { unlinkSync(temporaryFile); } catch { /* temporary file may not exist */ }
+    return { ok: false, error: err instanceof Error ? err.message : String(err) };
+  }
 });
 
 ipcMain.handle('lord:session:load', () => {
   const file = join(app.getPath('userData'), 'lord-session.json');
   if (!existsSync(file)) return null;
   try {
+    if (statSync(file).size > 12 * 1024 * 1024) return null;
     return JSON.parse(readFileSync(file, 'utf8'));
   } catch {
     return null;
+  }
+});
+
+ipcMain.handle('lord:lifecycle:approval-proof', async (event, payload: unknown) => {
+  const approvalWindow = mainWindow;
+  if (!approvalWindow || event.sender !== approvalWindow.webContents) {
+    return { ok: false, error: 'Approval requests must come from the active LORD window.' };
+  }
+  const frame = event.senderFrame;
+  const frameUrl = frame?.url;
+  if (!frame || !frame.isMainFrame || !frameUrl) return { ok: false, error: 'Approval requests must come from the main LORD renderer.' };
+  let frameOrigin: string;
+  try {
+    frameOrigin = new URL(frameUrl).origin;
+  } catch {
+    return { ok: false, error: 'Could not verify the LORD renderer origin.' };
+  }
+  const allowedOrigins = new Set<string>();
+  if (isDev) {
+    allowedOrigins.add('http://localhost:3000');
+    allowedOrigins.add('http://127.0.0.1:3000');
+  } else if (rendererServiceUrl) {
+    allowedOrigins.add(new URL(rendererServiceUrl).origin);
+  }
+  if (!allowedOrigins.has(frameOrigin)) {
+    return { ok: false, error: 'Approval request came from an untrusted renderer origin.' };
+  }
+  if (!payload || typeof payload !== 'object') return { ok: false, error: 'Invalid approval request.' };
+  const request = payload as Record<string, unknown>;
+  const runId = typeof request['runId'] === 'string' ? request['runId'] : '';
+  const approvalId = typeof request['approvalId'] === 'string' ? request['approvalId'] : '';
+  const decision = request['decision'];
+  const principal = typeof request['principal'] === 'string' ? request['principal'].trim().slice(0, 128) : '';
+  if (!runId || !approvalId || (decision !== 'approved' && decision !== 'denied') || !principal) {
+    return { ok: false, error: 'Run, approval, decision, and display name are required.' };
+  }
+  try {
+    const root = validateWorkspaceRoot(
+      typeof request['root'] === 'string' ? request['root'] : null,
+      activeWorkspaceRoot,
+    );
+    const approval = await getRuntime().getLifecycleApprovalForConfirmation(root, runId, approvalId);
+    if (approval.mutation.toolId !== request['toolId'] || approval.mutation.environment !== request['environment']) {
+      return { ok: false, error: 'The approval details changed. Refresh the lifecycle run and review it again.' };
+    }
+    // The native dialog is the user gesture. The signed proof is created only
+    // after the user confirms the exact pending mutation shown here.
+    const inputText = JSON.stringify(approval.mutation.input, null, 2).slice(0, 4_000);
+    const actionWord = decision === 'approved' ? 'Approve' : 'Deny';
+    const response = await dialog.showMessageBox(approvalWindow, {
+      type: decision === 'approved' ? 'warning' : 'question',
+      title: `${actionWord} Remote Mutation`,
+      message: `${actionWord} ${approval.mutation.toolId} for ${approval.mutation.environment}?`,
+      detail: [
+        approval.mutation.summary,
+        `Input:\n${inputText}`,
+        `Rollback: ${approval.mutation.rollback ?? 'not provided'}`,
+        '',
+        'Approval records consent only. Execution remains a separate action.',
+      ].join('\n\n'),
+      buttons: ['Cancel', actionWord],
+      defaultId: 0,
+      cancelId: 0,
+      noLink: true,
+    });
+    if (response.response !== 1) return { ok: false, cancelled: true };
+    return {
+      ok: true,
+      proof: await getRuntime().createLifecycleApprovalProof(root, runId, approvalId, decision, principal),
+    };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : String(err) };
   }
 });
 

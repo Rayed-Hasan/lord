@@ -25,6 +25,12 @@ import { GuidedWorkflowBanner, type GuidedWorkflowState } from './GuidedWorkflow
 import { sessionTelemetry } from '@/lib/telemetry';
 
 const SESSION_STORAGE_KEY = 'lord.ide.session.v1';
+const MAX_RECOVERABLE_TABS = 20;
+const MAX_RECOVERY_BYTES = 12 * 1024 * 1024;
+const GUIDED_SAMPLE_FILES = new Set([
+  'examples/lord-api/src/server.js',
+  'lord-ide/examples/lord-api/src/server.js',
+]);
 
 const INITIAL_TABS: EditorTab[] = [
   {
@@ -46,6 +52,84 @@ const INITIAL_TABS: EditorTab[] = [
 ];
 
 type MenuKey = 'File' | 'Edit' | 'Selection' | 'View' | 'Go' | 'Run' | 'Terminal' | 'Help';
+
+interface SavedIdeSession {
+  workspaceRoot?: string;
+  workspaceName?: string;
+  tabs: EditorTab[];
+  activeTabId?: string;
+  activeSidebarPanel?: SidebarPanel;
+  terminalOpen?: boolean;
+  agentSidebarOpen?: boolean;
+  workflowRunId?: string | null;
+  workflowStep?: number;
+  workflowSampleFile?: string | null;
+  workflowEditApplied?: boolean;
+  workflowDiffReviewed?: boolean;
+  workflowChecksPassed?: boolean;
+  workflowCheckSummary?: string;
+  workflowDeployPlanSummary?: string;
+  savedAt?: number;
+}
+
+const VALID_SIDEBAR_PANELS: readonly SidebarPanel[] = [
+  null, 'explorer', 'search', 'git', 'extensions', 'devops', 'testing',
+  'heretic', 'outline', 'data-science', 'lifecycle', 'debug',
+];
+
+function parseSavedIdeSession(value: unknown): SavedIdeSession | null {
+  if (!value || typeof value !== 'object') return null;
+  const saved = value as Partial<SavedIdeSession>;
+  if (!Array.isArray(saved.tabs) || saved.tabs.length > MAX_RECOVERABLE_TABS) return null;
+  let bytes = 0;
+  const tabs: EditorTab[] = [];
+  for (const candidate of saved.tabs) {
+    if (!candidate || typeof candidate !== 'object') return null;
+    const tab = candidate as Partial<EditorTab>;
+    if (
+      typeof tab.id !== 'string' || typeof tab.label !== 'string' ||
+      typeof tab.language !== 'string' || typeof tab.content !== 'string' ||
+      typeof tab.dirty !== 'boolean' || (tab.path !== undefined && typeof tab.path !== 'string')
+    ) return null;
+    bytes += new TextEncoder().encode(tab.content).byteLength;
+    if (bytes > MAX_RECOVERY_BYTES) return null;
+    tabs.push({
+      id: tab.id.slice(0, 1024),
+      label: tab.label.slice(0, 512),
+      ...(typeof tab.path === 'string' ? { path: tab.path.slice(0, 4096) } : {}),
+      language: tab.language.slice(0, 128),
+      content: tab.content,
+      dirty: tab.dirty,
+      ...(typeof tab.mtimeMs === 'number' && Number.isFinite(tab.mtimeMs) ? { mtimeMs: tab.mtimeMs } : {}),
+    });
+  }
+  return {
+    tabs,
+    ...(typeof saved.workspaceRoot === 'string' ? { workspaceRoot: saved.workspaceRoot.slice(0, 4096) } : {}),
+    ...(typeof saved.workspaceName === 'string' ? { workspaceName: saved.workspaceName.slice(0, 512) } : {}),
+    ...(typeof saved.activeTabId === 'string' ? { activeTabId: saved.activeTabId.slice(0, 1024) } : {}),
+    ...(VALID_SIDEBAR_PANELS.includes(saved.activeSidebarPanel as SidebarPanel)
+      ? { activeSidebarPanel: saved.activeSidebarPanel }
+      : {}),
+    ...(typeof saved.terminalOpen === 'boolean' ? { terminalOpen: saved.terminalOpen } : {}),
+    ...(typeof saved.agentSidebarOpen === 'boolean' ? { agentSidebarOpen: saved.agentSidebarOpen } : {}),
+    ...(typeof saved.workflowRunId === 'string' || saved.workflowRunId === null
+      ? { workflowRunId: saved.workflowRunId }
+      : {}),
+    ...(typeof saved.workflowStep === 'number' && Number.isInteger(saved.workflowStep)
+      ? { workflowStep: Math.max(0, Math.min(5, saved.workflowStep)) }
+      : {}),
+    ...(typeof saved.workflowSampleFile === 'string' && GUIDED_SAMPLE_FILES.has(saved.workflowSampleFile.replace(/\\/g, '/'))
+      ? { workflowSampleFile: saved.workflowSampleFile.replace(/\\/g, '/') }
+      : {}),
+    ...(typeof saved.workflowEditApplied === 'boolean' ? { workflowEditApplied: saved.workflowEditApplied } : {}),
+    ...(typeof saved.workflowDiffReviewed === 'boolean' ? { workflowDiffReviewed: saved.workflowDiffReviewed } : {}),
+    ...(typeof saved.workflowChecksPassed === 'boolean' ? { workflowChecksPassed: saved.workflowChecksPassed } : {}),
+    ...(typeof saved.workflowCheckSummary === 'string' ? { workflowCheckSummary: saved.workflowCheckSummary.slice(0, 2_000) } : {}),
+    ...(typeof saved.workflowDeployPlanSummary === 'string' ? { workflowDeployPlanSummary: saved.workflowDeployPlanSummary.slice(0, 4_000) } : {}),
+    ...(typeof saved.savedAt === 'number' && Number.isFinite(saved.savedAt) ? { savedAt: saved.savedAt } : {}),
+  };
+}
 
 function guessLanguage(filePath: string): string {
   const name = filePath.split('/').pop()?.toLowerCase() ?? '';
@@ -91,7 +175,10 @@ export function IDEShell() {
   const [openFolderModal, setOpenFolderModal] = useState(false);
   const [folderInput, setFolderInput] = useState('');
   const [recoveryNotice, setRecoveryNotice] = useState<string>('');
+  const [sessionRestored, setSessionRestored] = useState(false);
   const [pendingCloseTabId, setPendingCloseTabId] = useState<string | null>(null);
+  const [workflowSampleFile, setWorkflowSampleFile] = useState<string | null>(null);
+  const [workflowPrompt, setWorkflowPrompt] = useState('');
   const [workflow, setWorkflow] = useState<GuidedWorkflowState>({
     open: true,
     step: 0,
@@ -100,6 +187,10 @@ export function IDEShell() {
     error: '',
     checkSummary: '',
     deployPlanSummary: '',
+    editApplied: false,
+    diffReviewPending: false,
+    diffReviewed: false,
+    checksPassed: false,
   });
 
   const handleOpenFolder = useCallback(async () => {
@@ -128,7 +219,7 @@ export function IDEShell() {
     const existing = tabs.find((t) => t.path === filePath);
     if (existing) {
       setActiveTabId(existing.id);
-      return;
+      return true;
     }
     try {
       const rootQs = workspaceRoot ? `&root=${encodeURIComponent(workspaceRoot)}` : '';
@@ -140,7 +231,7 @@ export function IDEShell() {
         content?: string;
         mtimeMs?: number;
       };
-      if (!data.ok || typeof data.content !== 'string') return;
+      if (!data.ok || typeof data.content !== 'string') return false;
       const label = filePath.split('/').pop() ?? filePath;
       const newTab: EditorTab = {
         id: filePath,
@@ -153,8 +244,10 @@ export function IDEShell() {
       };
       setTabs((prev) => [...prev, newTab]);
       setActiveTabId(newTab.id);
+      return true;
     } catch (err) {
       sessionTelemetry.recordError('openFile', err instanceof Error ? err.message : String(err));
+      return false;
     }
   }, [tabs, workspaceRoot]);
 
@@ -270,61 +363,102 @@ export function IDEShell() {
   // Startup telemetry & session recovery
   useEffect(() => {
     sessionTelemetry.recordStartup(performance.now());
-    try {
-      const raw = localStorage.getItem(SESSION_STORAGE_KEY);
-      if (!raw) return;
-      const saved = JSON.parse(raw) as {
-        workspaceRoot?: string;
-        workspaceName?: string;
-        tabs?: EditorTab[];
-        activeTabId?: string;
-        activeSidebarPanel?: SidebarPanel;
-        terminalOpen?: boolean;
-        agentSidebarOpen?: boolean;
-        workflowRunId?: string | null;
-      };
-      if (saved.tabs && saved.tabs.length > 0) {
-        setTabs(saved.tabs);
-        if (saved.activeTabId) setActiveTabId(saved.activeTabId);
-        if (saved.workspaceRoot) setWorkspaceRoot(saved.workspaceRoot);
-        if (saved.workspaceName) setWorkspaceName(saved.workspaceName);
-        if (saved.activeSidebarPanel !== undefined) setActiveSidebarPanel(saved.activeSidebarPanel);
-        if (typeof saved.terminalOpen === 'boolean') setTerminalOpen(saved.terminalOpen);
-        if (typeof saved.agentSidebarOpen === 'boolean') setAgentSidebarOpen(saved.agentSidebarOpen);
-        if (saved.workflowRunId) setWorkflow((w) => ({ ...w, runId: saved.workflowRunId ?? null }));
-        const dirtyCount = saved.tabs.filter((t) => t.dirty).length;
-        if (dirtyCount > 0) {
-          const msg = `Restored ${dirtyCount} unsaved draft(s) from your previous session.`;
-          setRecoveryNotice(msg);
-          sessionTelemetry.recordRecovery(msg);
+    let cancelled = false;
+    const restoreSession = async () => {
+      let desktopSaved: SavedIdeSession | null = null;
+      let rendererSaved: SavedIdeSession | null = null;
+      const lordApi = (window as unknown as { lord?: { sessionLoad?: () => Promise<unknown> } }).lord;
+      if (lordApi?.sessionLoad) {
+        try {
+          desktopSaved = parseSavedIdeSession(await lordApi.sessionLoad());
+        } catch {
+          // The renderer copy remains available if desktop recovery is unavailable.
         }
       }
-    } catch {
-      // ignore corrupted session storage
-    }
+      try {
+        const raw = localStorage.getItem(SESSION_STORAGE_KEY);
+        rendererSaved = raw ? parseSavedIdeSession(JSON.parse(raw)) : null;
+      } catch {
+        rendererSaved = null;
+      }
+      const saved = desktopSaved && rendererSaved
+        ? (desktopSaved.savedAt ?? 0) >= (rendererSaved.savedAt ?? 0) ? desktopSaved : rendererSaved
+        : desktopSaved ?? rendererSaved;
+      if (cancelled) return;
+      if (!saved) {
+        setSessionRestored(true);
+        return;
+      }
+      if (saved.tabs.length > 0) setTabs(saved.tabs);
+      if (saved.activeTabId) setActiveTabId(saved.activeTabId);
+      if (saved.workspaceRoot) setWorkspaceRoot(saved.workspaceRoot);
+      if (saved.workspaceName) setWorkspaceName(saved.workspaceName);
+      if (saved.activeSidebarPanel !== undefined) setActiveSidebarPanel(saved.activeSidebarPanel);
+      if (typeof saved.terminalOpen === 'boolean') setTerminalOpen(saved.terminalOpen);
+      if (typeof saved.agentSidebarOpen === 'boolean') setAgentSidebarOpen(saved.agentSidebarOpen);
+      if (typeof saved.workflowSampleFile === 'string') setWorkflowSampleFile(saved.workflowSampleFile);
+      setWorkflow((w) => ({
+        ...w,
+        runId: saved.workflowRunId ?? null,
+        step: saved.workflowStep ?? 0,
+        editApplied: saved.workflowEditApplied ?? false,
+        diffReviewed: saved.workflowDiffReviewed ?? false,
+        checksPassed: saved.workflowChecksPassed ?? false,
+        checkSummary: saved.workflowCheckSummary ?? '',
+        deployPlanSummary: saved.workflowDeployPlanSummary ?? '',
+      }));
+      const dirtyCount = saved.tabs.filter((t) => t.dirty).length;
+      if (dirtyCount > 0) {
+        const msg = `Restored ${dirtyCount} unsaved draft(s) from your previous session.`;
+        setRecoveryNotice(msg);
+        sessionTelemetry.recordRecovery(msg);
+      }
+      setSessionRestored(true);
+    };
+    void restoreSession();
+    return () => { cancelled = true; };
   }, []);
 
   // Persist session state for crash/restart recovery
   useEffect(() => {
-    const timer = setTimeout(() => {
-      const payload = {
-        workspaceRoot,
-        workspaceName,
-        tabs: tabs.slice(0, 20),
-        activeTabId,
-        activeSidebarPanel,
-        terminalOpen,
-        agentSidebarOpen,
-        workflowRunId: workflow.runId,
-      };
+    if (!sessionRestored) return;
+    const payload = {
+      workspaceRoot,
+      workspaceName,
+      tabs: tabs.slice(0, MAX_RECOVERABLE_TABS),
+      activeTabId,
+      activeSidebarPanel,
+      terminalOpen,
+      agentSidebarOpen,
+      workflowRunId: workflow.runId,
+      workflowStep: workflow.step,
+      workflowSampleFile,
+      workflowEditApplied: workflow.editApplied,
+      workflowDiffReviewed: workflow.diffReviewed,
+      workflowChecksPassed: workflow.checksPassed,
+      workflowCheckSummary: workflow.checkSummary,
+      workflowDeployPlanSummary: workflow.deployPlanSummary,
+      savedAt: Date.now(),
+    };
+    const persist = () => {
       try {
-        localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(payload));
+        const serialized = JSON.stringify(payload);
+        if (new TextEncoder().encode(serialized).byteLength <= MAX_RECOVERY_BYTES) {
+          localStorage.setItem(SESSION_STORAGE_KEY, serialized);
+          const lordApi = (window as unknown as { lord?: { sessionSave?: (value: unknown) => Promise<{ ok: boolean }> } }).lord;
+          void lordApi?.sessionSave?.(payload).catch(() => undefined);
+        }
       } catch {
         // ignore quota errors
       }
-    }, 400);
-    return () => clearTimeout(timer);
-  }, [workspaceRoot, workspaceName, tabs, activeTabId, activeSidebarPanel, terminalOpen, agentSidebarOpen, workflow.runId]);
+    };
+    const timer = setTimeout(persist, 150);
+    window.addEventListener('pagehide', persist);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener('pagehide', persist);
+    };
+  }, [sessionRestored, workspaceRoot, workspaceName, tabs, activeTabId, activeSidebarPanel, terminalOpen, agentSidebarOpen, workflow.runId, workflow.step, workflow.editApplied, workflow.diffReviewed, workflow.checksPassed, workflow.checkSummary, workflow.deployPlanSummary, workflowSampleFile]);
 
   // Warn before unload if there are unsaved changes
   useEffect(() => {
@@ -383,9 +517,21 @@ export function IDEShell() {
     setWorkflow((w) => ({ ...w, busy: true, error: '' }));
     const t0 = performance.now();
     try {
-      const samplePath = 'lord-ide/examples/lord-api/src/server.js';
-      const fallbackPath = 'src/server.js';
-      await openFile(samplePath);
+      const nestedSamplePath = 'lord-ide/examples/lord-api/src/server.js';
+      const localSamplePath = 'examples/lord-api/src/server.js';
+      const workspaceIsIdeRoot = /(?:^|[\\/])lord-ide[\\/]?$/.test(workspaceRoot);
+      const candidates = workspaceIsIdeRoot
+        ? [localSamplePath, nestedSamplePath]
+        : [nestedSamplePath, localSamplePath];
+      let sampleFile: string | null = null;
+      for (const candidate of candidates) {
+        if (await openFile(candidate)) {
+          sampleFile = candidate;
+          break;
+        }
+      }
+      if (!sampleFile) throw new Error(`Could not open the sample service. Checked: ${candidates.join(', ')}`);
+      const sampleRoot = sampleFile.replace(/\/src\/server\.js$/, '');
       const res = await fetch('/api/lifecycle', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -398,21 +544,22 @@ export function IDEShell() {
         }),
       });
       const data = (await res.json()) as { ok?: boolean; run?: { id: string }; error?: string };
-      if (!data.ok || !data.run) {
-        throw new Error(data.error ?? `Failed to create lifecycle run (tried ${samplePath} / ${fallbackPath})`);
-      }
-      await fetch('/api/lifecycle', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          action: 'captureChange',
-          runId: data.run.id,
-          summary: 'Opened sample service for guided workflow',
-          ...(workspaceRoot ? { root: workspaceRoot } : {}),
-        }),
-      });
+      if (!res.ok || !data.ok || !data.run) throw new Error(data.error ?? 'Failed to create lifecycle run');
       sessionTelemetry.recordAction('guidedWorkflow.start', performance.now() - t0);
-      setWorkflow((w) => ({ ...w, busy: false, step: 1, runId: data.run!.id }));
+      setWorkflowSampleFile(sampleFile);
+      setWorkflowPrompt('');
+      setWorkflow((w) => ({
+        ...w,
+        busy: false,
+        step: 1,
+        runId: data.run!.id,
+        editApplied: false,
+        diffReviewPending: false,
+        diffReviewed: false,
+        checksPassed: false,
+        checkSummary: '',
+        deployPlanSummary: '',
+      }));
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       sessionTelemetry.recordError('guidedWorkflow.start', msg);
@@ -421,18 +568,69 @@ export function IDEShell() {
   }, [openFile, workspaceRoot]);
 
   const handleAskAgentEdit = useCallback(() => {
+    if (!workflow.runId || !workflowSampleFile) {
+      setWorkflow((w) => ({ ...w, error: 'Open the sample service first.' }));
+      return;
+    }
     setAgentSidebarOpen(true);
-    setWorkflow((w) => ({ ...w, step: Math.max(w.step, 2), error: '' }));
-  }, []);
+    setWorkflowPrompt(
+      `Please propose one small, useful improvement to ${workflowSampleFile}. Keep the change scoped to this file, explain the behavior change, and return a reviewable proposed edit. Do not claim tests or deployments were run.`,
+    );
+    setWorkflow((w) => ({ ...w, error: '' }));
+  }, [workflow.runId, workflowSampleFile]);
+
+  const handleGuidedFileApplied = useCallback(async (filePath: string, content: string) => {
+    setTabs((prev) => {
+      const exists = prev.some((t) => t.path === filePath);
+      if (exists) return prev.map((t) => t.path === filePath ? { ...t, content, dirty: false } : t);
+      const label = filePath.split('/').pop() ?? filePath;
+      return [...prev, { id: filePath, label, path: filePath, language: guessLanguage(filePath), content, dirty: false }];
+    });
+    setActiveTabId(filePath);
+    if (!workflow.runId || filePath.replace(/\\/g, '/') !== workflowSampleFile) return;
+
+    setWorkflow((w) => ({ ...w, busy: true, error: '' }));
+    try {
+      const res = await fetch('/api/lifecycle', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'captureChange',
+          runId: workflow.runId,
+          summary: `Applied reviewed agent edit to ${filePath}`,
+          ...(workspaceRoot ? { root: workspaceRoot } : {}),
+        }),
+      });
+      const data = await res.json() as {
+        ok?: boolean;
+        error?: string;
+        run?: { change?: { diffs?: Array<{ path: string; status: string }> } };
+      };
+      const hasTargetDiff = data.run?.change?.diffs?.some((diff) =>
+        diff.path.replace(/\\/g, '/') === workflowSampleFile,
+      );
+      if (!res.ok || !data.ok || !hasTargetDiff) {
+        throw new Error(data.error ?? `No Git change evidence was recorded for ${workflowSampleFile}`);
+      }
+      setWorkflow((w) => ({ ...w, busy: false, editApplied: true, step: 2 }));
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      setWorkflow((w) => ({ ...w, busy: false, error: `The edit was applied, but change evidence could not be recorded: ${msg}` }));
+    }
+  }, [workflow.runId, workflowSampleFile, workspaceRoot]);
 
   const handleReviewDiff = useCallback(() => {
     setActiveSidebarPanel('git');
-    setWorkflow((w) => ({ ...w, step: Math.max(w.step, 3), error: '' }));
+    setWorkflow((w) => ({ ...w, diffReviewPending: true, error: '' }));
+  }, []);
+
+  const handleConfirmDiffReview = useCallback(() => {
+    setWorkflow((w) => ({ ...w, diffReviewPending: false, diffReviewed: true, step: 3, error: '' }));
   }, []);
 
   const handleRunWorkflowChecks = useCallback(async () => {
-    if (!workflow.runId) {
-      setWorkflow((w) => ({ ...w, error: 'Start the sample service first to create a lifecycle run.' }));
+    if (!workflow.runId || !workflowSampleFile || !workflow.diffReviewed) {
+      setWorkflow((w) => ({ ...w, error: 'Review the sample service diff before running checks.' }));
       return;
     }
     setWorkflow((w) => ({ ...w, busy: true, error: '', checkSummary: '' }));
@@ -444,69 +642,123 @@ export function IDEShell() {
         body: JSON.stringify({
           action: 'runCheck',
           runId: workflow.runId,
-          name: 'Sample service syntax & health check',
+          name: 'Sample service test suite',
           kind: 'test',
           toolId: 'runner.exec',
-          input: { command: 'node', args: ['-e', 'console.log("sample-service-ok")'] },
+          input: {
+            command: 'node',
+            args: ['--test'],
+            cwd: workflowSampleFile?.replace(/\/src\/server\.js$/, ''),
+          },
           ...(workspaceRoot ? { root: workspaceRoot } : {}),
         }),
       });
       const data = (await checkRes.json()) as {
         ok?: boolean;
-        check?: { resultStatus: string; exitCode?: number };
+        check?: { resultStatus: string; exitCode?: number; outputSummary?: string };
         error?: string;
       };
-      if (!data.ok || !data.check) throw new Error(data.error ?? 'Check failed');
+      if (!checkRes.ok || !data.ok || !data.check) throw new Error(data.error ?? 'Check failed');
       if (data.check.resultStatus !== 'passed') {
         sessionTelemetry.recordFailedRun(workflow.runId, `Check exited with ${data.check.exitCode}`);
       }
       setWorkflow((w) => ({
         ...w,
         busy: false,
-        step: Math.max(w.step, 4),
+        ...(data.check!.resultStatus === 'passed' ? { step: 4, checksPassed: true } : { checksPassed: false }),
         checkSummary: `Check result: ${data.check!.resultStatus} (recorded in ${workflow.runId})`,
+        ...(data.check!.resultStatus === 'passed' ? {} : { error: `The sample test suite failed (exit ${data.check!.exitCode ?? 'unknown'}). Review the recorded output before continuing.` }),
       }));
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       sessionTelemetry.recordError('guidedWorkflow.checks', msg);
       setWorkflow((w) => ({ ...w, busy: false, error: msg }));
     }
-  }, [workflow.runId, workspaceRoot]);
+  }, [workflow.runId, workflowSampleFile, workspaceRoot]);
 
   const handleInspectDeployPlan = useCallback(async () => {
-    if (!workflow.runId) {
-      setWorkflow((w) => ({ ...w, error: 'Start the sample service first to create a lifecycle run.' }));
+    if (!workflow.runId || !workflowSampleFile || !workflow.checksPassed) {
+      setWorkflow((w) => ({ ...w, error: 'Complete the sample edit and checks before inspecting deployment readiness.' }));
       return;
     }
     setWorkflow((w) => ({ ...w, busy: true, error: '' }));
     try {
-      const res = await fetch('/api/lifecycle', {
+      const sampleRoot = workflowSampleFile.replace(/\/src\/server\.js$/, '');
+      const terraformCwd = `${sampleRoot}/terraform/staging`;
+      const initRes = await fetch('/api/lifecycle', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'runCheck',
+          runId: workflow.runId,
+          name: 'Initialize provider-free staging plan',
+          kind: 'plan',
+          toolId: 'terraform.init',
+          input: { cwd: terraformCwd },
+          ...(workspaceRoot ? { root: workspaceRoot } : {}),
+        }),
+      });
+      const initData = await initRes.json() as {
+        ok?: boolean;
+        check?: { resultStatus: string; error?: string };
+        error?: string;
+      };
+      if (!initRes.ok || !initData.ok || initData.check?.resultStatus !== 'passed') {
+        throw new Error(initData.check?.error ?? initData.error ?? 'Terraform/OpenTofu init did not pass');
+      }
+
+      const planRes = await fetch('/api/lifecycle', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'runCheck',
+          runId: workflow.runId,
+          name: 'Staging infrastructure plan',
+          kind: 'plan',
+          toolId: 'terraform.plan',
+          input: { cwd: terraformCwd },
+          ...(workspaceRoot ? { root: workspaceRoot } : {}),
+        }),
+      });
+      const planData = await planRes.json() as {
+        ok?: boolean;
+        check?: { resultStatus: string; outputSummary?: string; error?: string };
+        error?: string;
+      };
+      if (!planRes.ok || !planData.ok || planData.check?.resultStatus !== 'passed') {
+        throw new Error(planData.check?.error ?? planData.error ?? 'Terraform/OpenTofu plan did not pass');
+      }
+
+      const recRes = await fetch('/api/lifecycle', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           action: 'recommend',
           runId: workflow.runId,
-          files: ['lord-ide/examples/lord-api/src/server.js', 'lord-ide/examples/lord-api/docker-compose.yml'],
+          files: [workflowSampleFile, `${sampleRoot}/docker-compose.yml`, `${terraformCwd}/main.tf`],
           ...(workspaceRoot ? { root: workspaceRoot } : {}),
         }),
       });
-      const data = (await res.json()) as {
+      const data = (await recRes.json()) as {
         ok?: boolean;
         analysis?: { recommendations?: Array<{ title: string; toolId: string }> };
         error?: string;
       };
-      if (!data.ok) throw new Error(data.error ?? 'Failed to build deploy plan preview');
+      if (!recRes.ok || !data.ok) throw new Error(data.error ?? 'Failed to build deploy readiness recommendations');
       const recs = data.analysis?.recommendations ?? [];
-      const summary =
+      const summary = [
+        `Terraform plan passed: ${planData.check.outputSummary ?? 'plan evidence recorded in the lifecycle run'}.`,
         recs.length > 0
-          ? `Deploy readiness: ${recs.map((r) => `${r.title} (${r.toolId})`).join(' · ')} — remote mutations require human approval.`
-          : 'Deploy readiness: run tests, validate Compose/Terraform plan, then request human approval.';
+          ? `Graph recommendations: ${recs.map((r) => `${r.title} (${r.toolId})`).join(' · ')}.`
+          : 'No additional graph recommendations were found.',
+        'No infrastructure was applied; remote mutations still require a separately approved action.',
+      ].join(' ');
       setWorkflow((w) => ({ ...w, busy: false, step: 5, deployPlanSummary: summary }));
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       setWorkflow((w) => ({ ...w, busy: false, error: msg }));
     }
-  }, [workflow.runId, workspaceRoot]);
+  }, [workflow.runId, workflowSampleFile, workspaceRoot]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -835,6 +1087,7 @@ export function IDEShell() {
             onStartSampleService={handleStartSampleService}
             onAskAgentEdit={handleAskAgentEdit}
             onReviewDiff={handleReviewDiff}
+            onConfirmDiffReview={handleConfirmDiffReview}
             onRunChecks={handleRunWorkflowChecks}
             onInspectDeployPlan={handleInspectDeployPlan}
             onDismiss={() => setWorkflow((w) => ({ ...w, open: false }))}
@@ -885,22 +1138,8 @@ export function IDEShell() {
                 settings={settings}
                 workspaceRoot={workspaceRoot || undefined}
                 activeFilePath={activeTab?.path}
-                onFileApplied={(filePath, content) => {
-                  setTabs((prev) => {
-                    const exists = prev.some((t) => t.path === filePath);
-                    if (exists) {
-                      return prev.map((t) =>
-                        t.path === filePath ? { ...t, content, dirty: false } : t,
-                      );
-                    }
-                    const label = filePath.split('/').pop() ?? filePath;
-                    return [
-                      ...prev,
-                      { id: filePath, label, path: filePath, language: guessLanguage(filePath), content, dirty: false },
-                    ];
-                  });
-                  setActiveTabId(filePath);
-                }}
+                initialPrompt={workflowPrompt}
+                onFileApplied={(filePath, content) => void handleGuidedFileApplied(filePath, content)}
               />
             </div>
           </>

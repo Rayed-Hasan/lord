@@ -2,7 +2,6 @@
 // GET  /api/lifecycle?root=&view=tools|runs|run&runId= — inspect catalog/runs
 // POST /api/lifecycle { root?, action, ... } — drive the lifecycle surface
 
-import { createHmac, randomBytes, timingSafeEqual } from 'crypto';
 import { readFile } from 'fs/promises';
 import { join } from 'path';
 import { NextRequest } from 'next/server';
@@ -12,25 +11,16 @@ import { getLifecycleService } from '@/lib/lifecycle';
 export const dynamic = 'force-dynamic';
 export const maxDuration = 300;
 
-const HUMAN_SESSION_COOKIE = 'lord_human_session';
-const HUMAN_SESSION_SECRET = randomBytes(32);
-
-function signHumanSession(nonce: string): string {
-  const sig = createHmac('sha256', HUMAN_SESSION_SECRET).update(nonce, 'utf8').digest('hex');
-  return `${nonce}.${sig}`;
-}
-
-function hasValidHumanSession(req: NextRequest): boolean {
-  const raw = req.cookies.get(HUMAN_SESSION_COOKIE)?.value;
-  if (!raw) return false;
-  const parts = raw.split('.');
-  if (parts.length !== 2) return false;
-  const [nonce, sig] = parts;
-  if (!nonce || !sig) return false;
-  const expected = createHmac('sha256', HUMAN_SESSION_SECRET).update(nonce, 'utf8').digest('hex');
-  const a = Buffer.from(sig, 'hex');
-  const b = Buffer.from(expected, 'hex');
-  return a.length === b.length && timingSafeEqual(a, b);
+function isSameOriginRequest(req: NextRequest): boolean {
+  const origin = req.headers.get('origin');
+  if (!origin) return false;
+  try {
+    if (new URL(origin).origin !== req.nextUrl.origin) return false;
+  } catch {
+    return false;
+  }
+  const fetchSite = req.headers.get('sec-fetch-site');
+  return fetchSite === null || fetchSite === 'same-origin';
 }
 
 function bad(message: string, status = 400) {
@@ -70,6 +60,10 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
+  // These APIs can execute workspace commands and infrastructure actions.
+  // Reject cross-origin and non-browser requests before parsing or dispatching.
+  if (!isSameOriginRequest(req)) return bad('Same-origin request required', 403);
+
   let body: Record<string, unknown>;
   try {
     body = (await req.json()) as Record<string, unknown>;
@@ -86,20 +80,6 @@ export async function POST(req: NextRequest) {
     const { service } = getLifecycleService(root);
 
     switch (action) {
-      case 'beginHumanSession': {
-        const fetchSite = req.headers.get('sec-fetch-site');
-        if (fetchSite && fetchSite !== 'same-origin' && fetchSite !== 'none') {
-          return bad('Cross-site human session request rejected', 403);
-        }
-        const nonce = randomBytes(16).toString('hex');
-        const token = signHumanSession(nonce);
-        const res = Response.json({ ok: true });
-        res.headers.set(
-          'Set-Cookie',
-          `${HUMAN_SESSION_COOKIE}=${token}; Path=/; HttpOnly; SameSite=Strict`,
-        );
-        return res;
-      }
       case 'create': {
         const run = await service.createRun({
           goal: String(body['goal'] ?? ''),
@@ -129,17 +109,20 @@ export async function POST(req: NextRequest) {
           toolId: String(body['toolId'] ?? ''),
           input: rec('input'),
           timeoutMs: body['timeoutMs'] as number | undefined,
-          actor: str('actor') ?? 'developer',
-          unattended: body['unattended'] as boolean | undefined,
-          localWriteApproved: body['localWriteApproved'] as boolean | undefined,
+          // The HTTP caller cannot self-assert agent/developer identity or
+          // grant itself an unattended local-write exception. Agent calls use
+          // the server-side AgentRuntime path, which supplies trusted context.
+          actor: 'developer-ui',
+          unattended: false,
+          localWriteApproved: false,
         });
         return Response.json({ ok: true, check });
       }
       case 'call': {
         const result = await service.executeToolDirect(String(body['toolId'] ?? ''), rec('input') ?? {}, {
-          actor: str('actor') ?? 'developer',
-          unattended: body['unattended'] as boolean | undefined,
-          localWriteApproved: body['localWriteApproved'] as boolean | undefined,
+          actor: 'developer-ui',
+          unattended: false,
+          localWriteApproved: false,
         });
         return Response.json({ ok: true, ...result });
       }
@@ -160,10 +143,8 @@ export async function POST(req: NextRequest) {
         const approvalId = String(body['approvalId'] ?? '');
         const decision = body['decision'] === 'approved' ? 'approved' : 'denied';
         const approver = String(body['approver'] ?? '');
-        let proof = body['proof'] as ApprovalProof | undefined;
-        if (!proof && hasValidHumanSession(req) && approver.trim()) {
-          proof = await service.createApprovalProof(runId, approvalId, decision, approver);
-        }
+        const proof = body['proof'] as ApprovalProof | undefined;
+        if (!proof) return bad('A native user-confirmation proof is required for approval decisions', 403);
         const approval = await service.decideApproval(runId, approvalId, {
           decision,
           approver,
@@ -176,7 +157,6 @@ export async function POST(req: NextRequest) {
         const action = await service.executeApprovedAction(
           String(body['runId'] ?? ''),
           String(body['approvalId'] ?? ''),
-          { actor: str('actor') },
         );
         return Response.json({ ok: true, action });
       }

@@ -3,10 +3,17 @@
 // under <root>/.lord/devops-graph.cache.json so opening or querying the graph
 // only re-parses changed/new files instead of rescanning the whole repository.
 
-import { mkdir, readFile, readdir, stat, writeFile } from 'fs/promises';
+import { mkdir, readFile, readdir, rename, stat, unlink, writeFile } from 'fs/promises';
+import { randomUUID } from 'crypto';
 import { join, relative, resolve } from 'path';
 import { detectMonacoLanguage } from '../language-intelligence/contributions.js';
-import { extractSingleFileArtifacts, linkCrossFileSuggestions, type FileRecord } from './builder.js';
+import {
+  extractCrossFileReferences,
+  extractSingleFileArtifacts,
+  linkCrossFileSuggestions,
+  type CrossFileReference,
+  type FileRecord,
+} from './builder.js';
 import type { DevOpsGraph, GraphEdge, GraphNode } from './types.js';
 
 const IGNORED_DIRS = new Set([
@@ -22,7 +29,7 @@ const IGNORED_DIRS = new Set([
   '.lord',
 ]);
 const MAX_FILE_SIZE = 512 * 1024;
-const CACHE_VERSION = 1;
+const CACHE_VERSION = 2;
 
 interface CachedFileEntry {
   rel: string;
@@ -31,14 +38,43 @@ interface CachedFileEntry {
   size: number;
   nodes: GraphNode[];
   edges: GraphEdge[];
-  /** Lightweight content excerpt for cross-file reference checks without re-reading disk. */
-  referencedNames?: string[];
+  /** File references extracted from source, so warm-cache graph links remain complete. */
+  referencedNames: CrossFileReference[];
 }
 
 interface PersistedGraphCache {
   version: number;
   root: string;
   files: Record<string, CachedFileEntry>;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+}
+
+function isCachedFileEntry(value: unknown, rel: string): value is CachedFileEntry {
+  if (!isRecord(value)) return false;
+  if (
+    value['rel'] !== rel || typeof value['language'] !== 'string' ||
+    typeof value['mtimeMs'] !== 'number' || !Number.isFinite(value['mtimeMs']) ||
+    typeof value['size'] !== 'number' || !Number.isFinite(value['size']) ||
+    !Array.isArray(value['nodes']) || !Array.isArray(value['edges']) ||
+    !Array.isArray(value['referencedNames'])
+  ) return false;
+  const nodesValid = value['nodes'].every((node: unknown) =>
+    isRecord(node) && typeof node['id'] === 'string' && typeof node['kind'] === 'string' && typeof node['label'] === 'string',
+  );
+  const edgesValid = value['edges'].every((edge: unknown) =>
+    isRecord(edge) && typeof edge['id'] === 'string' && typeof edge['from'] === 'string' &&
+    typeof edge['to'] === 'string' && typeof edge['kind'] === 'string' &&
+    typeof edge['confidence'] === 'string' && Array.isArray(edge['evidence']),
+  );
+  const refsValid = value['referencedNames'].every((ref: unknown) =>
+    isRecord(ref) && typeof ref['basename'] === 'string' &&
+    typeof ref['line'] === 'number' && Number.isFinite(ref['line']) &&
+    typeof ref['snippet'] === 'string',
+  );
+  return nodesValid && edgesValid && refsValid;
 }
 
 const memoryCaches = new Map<string, PersistedGraphCache>();
@@ -73,7 +109,10 @@ async function loadCache(root: string): Promise<PersistedGraphCache> {
   try {
     const text = await readFile(cachePath, 'utf8');
     const parsed = JSON.parse(text) as PersistedGraphCache;
-    if (parsed && parsed.version === CACHE_VERSION && parsed.files && typeof parsed.files === 'object') {
+    if (
+      parsed && parsed.version === CACHE_VERSION && parsed.root === root &&
+      parsed.files && typeof parsed.files === 'object' && !Array.isArray(parsed.files)
+    ) {
       memoryCaches.set(root, parsed);
       return parsed;
     }
@@ -88,8 +127,16 @@ async function loadCache(root: string): Promise<PersistedGraphCache> {
 async function saveCache(root: string, cache: PersistedGraphCache): Promise<void> {
   memoryCaches.set(root, cache);
   const dir = join(root, '.lord');
-  await mkdir(dir, { recursive: true }).catch(() => {});
-  await writeFile(join(dir, 'devops-graph.cache.json'), JSON.stringify(cache), 'utf8').catch(() => {});
+  const destination = join(dir, 'devops-graph.cache.json');
+  const temporary = `${destination}.${process.pid}.${randomUUID()}.tmp`;
+  try {
+    await mkdir(dir, { recursive: true });
+    await writeFile(temporary, JSON.stringify(cache), { encoding: 'utf8', mode: 0o600 });
+    await rename(temporary, destination);
+  } catch {
+    await unlink(temporary).catch(() => undefined);
+    // Cache persistence is best effort. The in-memory graph remains usable.
+  }
 }
 
 export async function getOrRefreshDevOpsGraph(
@@ -102,24 +149,31 @@ export async function getOrRefreshDevOpsGraph(
     : await loadCache(root);
 
   const currentStats = await walkFileStats(root);
-  const seen = new Set<string>();
   let cacheHits = 0;
   let cacheMisses = 0;
   const nextFiles: Record<string, CachedFileEntry> = {};
-  const changedRecords: FileRecord[] = [];
+  const linkRecords: Array<{ rel: string; references: CrossFileReference[] }> = [];
+  const basenameCounts = new Map<string, number>();
+  for (const item of currentStats) {
+    const basename = item.rel.split('/').pop() ?? item.rel;
+    basenameCounts.set(basename, (basenameCounts.get(basename) ?? 0) + 1);
+  }
+  const uniqueTargetBasenames = [...basenameCounts.entries()]
+    .filter(([, count]) => count === 1)
+    .map(([basename]) => basename);
 
   for (const item of currentStats) {
-    seen.add(item.rel);
     const cached = cache.files[item.rel];
     if (
       !options.forceRefresh &&
-      cached &&
+      isCachedFileEntry(cached, item.rel) &&
       cached.mtimeMs === item.mtimeMs &&
       cached.size === item.size &&
-      cached.language === item.language
+      cached.language === item.language &&
     ) {
       cacheHits += 1;
       nextFiles[item.rel] = cached;
+      linkRecords.push({ rel: item.rel, references: cached.referencedNames });
       continue;
     }
     cacheMisses += 1;
@@ -133,8 +187,8 @@ export async function getOrRefreshDevOpsGraph(
       mtimeMs: item.mtimeMs,
       size: item.size,
     };
-    changedRecords.push(record);
     const extracted = extractSingleFileArtifacts(record);
+    const referencedNames = extractCrossFileReferences(item.rel, content, uniqueTargetBasenames);
     nextFiles[item.rel] = {
       rel: item.rel,
       language: item.language,
@@ -142,7 +196,9 @@ export async function getOrRefreshDevOpsGraph(
       size: item.size,
       nodes: extracted.nodes,
       edges: extracted.edges,
+      referencedNames,
     };
+    linkRecords.push({ rel: item.rel, references: referencedNames });
   }
 
   const nextCache: PersistedGraphCache = {
@@ -166,7 +222,7 @@ export async function getOrRefreshDevOpsGraph(
   linkCrossFileSuggestions(
     nodes,
     edges,
-    changedRecords.map((r) => ({ rel: r.rel, content: r.content })),
+    linkRecords,
   );
 
   const allEdges = [...edges.values()];

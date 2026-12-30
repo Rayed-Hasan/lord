@@ -26,6 +26,32 @@ export interface FileRecord {
   size?: number;
 }
 
+export interface CrossFileReference {
+  basename: string;
+  line: number;
+  snippet: string;
+}
+
+export function extractCrossFileReferences(
+  rel: string,
+  content: string,
+  uniqueTargetBasenames: string[],
+): CrossFileReference[] {
+  const ownBasename = rel.split('/').pop() ?? rel;
+  const refs: CrossFileReference[] = [];
+  for (const basename of uniqueTargetBasenames) {
+    if (basename === ownBasename) continue;
+    const index = content.indexOf(basename);
+    if (index < 0) continue;
+    refs.push({
+      basename,
+      line: content.slice(0, index).split('\n').length,
+      snippet: content.slice(content.lastIndexOf('\n', index - 1) + 1, content.indexOf('\n', index) === -1 ? content.length : content.indexOf('\n', index)).trim().slice(0, 160),
+    });
+  }
+  return refs;
+}
+
 function nodeId(kind: GraphNode['kind'], key: string): string {
   return `${kind}:${key}`;
 }
@@ -587,7 +613,7 @@ function extractDockerfile(nodes: Map<string, GraphNode>, edges: Map<string, Gra
 export function linkCrossFileSuggestions(
   nodes: Map<string, GraphNode>,
   edges: Map<string, GraphEdge>,
-  fileRecords: Array<Pick<FileRecord, 'rel' | 'content'>>,
+  fileRecords: Array<Pick<FileRecord, 'rel'> & Partial<Pick<FileRecord, 'content'>> & { references?: CrossFileReference[] }>,
 ): void {
   // 1. Inferred Terraform variable -> uppercase ENV var suggestion
   const envNodes = [...nodes.values()].filter((n) => n.kind === 'environment-variable');
@@ -643,26 +669,30 @@ export function linkCrossFileSuggestions(
   for (const file of fileRecords) {
     const base = file.rel.split('/').pop() ?? file.rel;
     const list = byName.get(base) ?? [];
-    list.push(file);
+    list.push({ rel: file.rel, content: file.content ?? '' });
     byName.set(base, list);
   }
+  const uniqueTargetBasenames = [...byName.entries()]
+    .filter(([, targets]) => targets.length === 1)
+    .map(([base]) => base);
   for (const file of fileRecords) {
     const fileNode = nodeId('file', file.rel);
     upsertNode(nodes, { id: fileNode, kind: 'file', label: file.rel, file: file.rel });
-    for (const [base, targets] of byName) {
+    const references = file.references ?? extractCrossFileReferences(file.rel, file.content ?? '', uniqueTargetBasenames);
+    for (const reference of references) {
+      const base = reference.basename;
+      const targets = byName.get(base);
+      if (!targets) continue;
       if (targets.length !== 1 || targets[0]!.rel === file.rel) continue;
-      const index = file.content.indexOf(base);
-      if (index !== -1) {
-        addEdge(edges, {
-          id: edgeId(fileNode, nodeId('file', targets[0]!.rel), 'file-reference'),
-          from: fileNode,
-          to: nodeId('file', targets[0]!.rel),
-          kind: 'file-reference',
-          confidence: 'strong',
-          evidence: [location(file.rel, file.content, index)],
-          label: `references ${base}`,
-        });
-      }
+      addEdge(edges, {
+        id: edgeId(fileNode, nodeId('file', targets[0]!.rel), 'file-reference'),
+        from: fileNode,
+        to: nodeId('file', targets[0]!.rel),
+        kind: 'file-reference',
+        confidence: 'strong',
+        evidence: [{ file: file.rel, line: reference.line, snippet: reference.snippet }],
+        label: `references ${base}`,
+      });
     }
   }
 }

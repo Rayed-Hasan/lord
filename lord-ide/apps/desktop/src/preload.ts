@@ -9,6 +9,16 @@ const lordAPI = {
   telemetryGet: (): Promise<unknown> => ipcRenderer.invoke('lord:telemetry:get'),
   sessionSave: (payload: unknown): Promise<{ ok: boolean }> => ipcRenderer.invoke('lord:session:save', payload),
   sessionLoad: (): Promise<unknown> => ipcRenderer.invoke('lord:session:load'),
+  lifecycleApprovalProof: (payload: {
+    root?: string;
+    runId: string;
+    approvalId: string;
+    decision: 'approved' | 'denied';
+    principal: string;
+    toolId: string;
+    environment: string;
+  }): Promise<{ ok: boolean; cancelled?: boolean; error?: string; proof?: unknown }> =>
+    ipcRenderer.invoke('lord:lifecycle:approval-proof', payload),
   workspaceGet: (): Promise<string> => ipcRenderer.invoke('lord:workspace:get'),
   workspaceOpenFolder: (): Promise<string | null> => ipcRenderer.invoke('lord:workspace:open-folder'),
   nativeEditorOpen: (): Promise<void> => ipcRenderer.invoke('lord:native-editor:open'),

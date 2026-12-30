@@ -16,7 +16,22 @@ import {
 const DEFAULT_WORKSPACE_ROOT = resolve(process.cwd(), '../..');
 const lspManager = new LspManager();
 
+function isSameOriginRequest(request: Request): boolean {
+  const origin = request.headers.get('origin');
+  if (!origin) return false;
+  try {
+    if (new URL(origin).origin !== new URL(request.url).origin) return false;
+  } catch {
+    return false;
+  }
+  const fetchSite = request.headers.get('sec-fetch-site');
+  return fetchSite === null || fetchSite === 'same-origin';
+}
+
 export async function POST(request: Request) {
+  if (!isSameOriginRequest(request)) {
+    return Response.json({ ok: false, error: 'Same-origin request required' }, { status: 403 });
+  }
   try {
     const body = (await request.json()) as {
       action:

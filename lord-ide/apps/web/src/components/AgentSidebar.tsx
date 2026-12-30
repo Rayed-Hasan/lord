@@ -110,6 +110,7 @@ interface AgentSidebarProps {
   settings?: IdeSettings;
   workspaceRoot?: string;
   activeFilePath?: string;
+  initialPrompt?: string;
   onFileApplied?: (filePath: string, content: string) => void;
 }
 
@@ -119,6 +120,7 @@ export function AgentSidebar({
   settings,
   workspaceRoot,
   activeFilePath,
+  initialPrompt,
   onFileApplied,
 }: AgentSidebarProps) {
   const [sessions, setSessions] = useState<AgentSession[]>([
@@ -144,6 +146,12 @@ export function AgentSidebar({
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [activeSession.messages, streamingContent]);
+
+  useEffect(() => {
+    if (!initialPrompt) return;
+    setInput(initialPrompt);
+    inputRef.current?.focus();
+  }, [initialPrompt]);
 
   const handleNewSession = (type: AgentType) => {
     const id = generateId();
@@ -632,6 +640,7 @@ export function AgentSidebar({
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={handleKeyDown}
             placeholder={meta.placeholder}
+            data-testid="agent-message-input"
             rows={1}
             className="flex-1 bg-transparent text-ui-base text-foreground placeholder-foreground-subtlest resize-none outline-none leading-5 max-h-32 overflow-y-auto"
             aria-label="Agent message input"
@@ -645,6 +654,7 @@ export function AgentSidebar({
           <button
             onClick={() => void handleSend()}
             disabled={!input.trim() || isStreaming}
+            data-testid="agent-send"
             aria-label="Send message"
             className="shrink-0 w-7 h-7 rounded-md flex items-center justify-center transition-colors bg-secondary disabled:opacity-30 disabled:cursor-not-allowed"
             style={input.trim() && !isStreaming ? { backgroundColor: meta.color } : undefined}

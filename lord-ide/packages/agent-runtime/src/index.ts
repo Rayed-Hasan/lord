@@ -298,6 +298,29 @@ export class AgentRuntime {
   }
 
   /**
+   * Host-only approval proof factory. Electron invokes this only after its
+   * native confirmation dialog returns an explicit approval decision.
+   */
+  public async createLifecycleApprovalProof(
+    workspaceRoot: string,
+    runId: string,
+    approvalId: string,
+    decision: 'approved' | 'denied',
+    principal: string,
+  ) {
+    return this.lifecycleService(workspaceRoot).createApprovalProof(runId, approvalId, decision, principal);
+  }
+
+  /** Returns server-stored approval details for the native confirmation UI. */
+  public async getLifecycleApprovalForConfirmation(workspaceRoot: string, runId: string, approvalId: string) {
+    const run = await this.lifecycleService(workspaceRoot).getRun(runId);
+    const approval = run.approvals.find((item) => item.id === approvalId);
+    if (!approval) throw new Error(`Approval not found: ${approvalId}`);
+    if (approval.decision !== 'pending') throw new Error(`Approval is already ${approval.decision}`);
+    return approval;
+  }
+
+  /**
    * Structured lifecycle surface for agents. Read/local-write tools execute
    * directly; remote-mutate tools can only be requested as approvals — a human
    * must approve them before `execute_approved` will run anything.

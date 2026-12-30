@@ -22,12 +22,16 @@ import {
 
 export interface GuidedWorkflowState {
   open: boolean;
-  step: number; // 0..4
+  step: number; // 0..5; stages advance only after their evidence is recorded
   runId: string | null;
   busy: boolean;
   error: string;
   checkSummary: string;
   deployPlanSummary: string;
+  editApplied: boolean;
+  diffReviewPending: boolean;
+  diffReviewed: boolean;
+  checksPassed: boolean;
 }
 
 interface GuidedWorkflowBannerProps {
@@ -35,6 +39,7 @@ interface GuidedWorkflowBannerProps {
   onStartSampleService: () => Promise<void>;
   onAskAgentEdit: () => void;
   onReviewDiff: () => void;
+  onConfirmDiffReview: () => void;
   onRunChecks: () => Promise<void>;
   onInspectDeployPlan: () => Promise<void>;
   onDismiss: () => void;
@@ -53,6 +58,7 @@ export function GuidedWorkflowBanner({
   onStartSampleService,
   onAskAgentEdit,
   onReviewDiff,
+  onConfirmDiffReview,
   onRunChecks,
   onInspectDeployPlan,
   onDismiss,
@@ -139,7 +145,7 @@ export function GuidedWorkflowBanner({
               <ArrowRight size={11} />
             </button>
             <button
-              disabled={state.busy}
+              disabled={state.busy || !state.runId || state.editApplied}
               onClick={onAskAgentEdit}
               className="px-2.5 py-1 rounded border border-border bg-surface hover:bg-surface-hover text-foreground disabled:opacity-40"
               data-testid="workflow-ask-agent"
@@ -147,15 +153,25 @@ export function GuidedWorkflowBanner({
               Ask Agent to Edit
             </button>
             <button
-              disabled={state.busy}
+              disabled={state.busy || !state.editApplied || state.diffReviewed}
               onClick={onReviewDiff}
               className="px-2.5 py-1 rounded border border-border bg-surface hover:bg-surface-hover text-foreground disabled:opacity-40"
               data-testid="workflow-review-diff"
             >
-              Review Diff & Git
+              Open Diff & Git
             </button>
+            {state.diffReviewPending && !state.diffReviewed && (
+              <button
+                disabled={state.busy}
+                onClick={onConfirmDiffReview}
+                className="px-2.5 py-1 rounded bg-success/20 text-success hover:bg-success/30 disabled:opacity-40"
+                data-testid="workflow-confirm-diff-review"
+              >
+                Confirm Diff Review
+              </button>
+            )}
             <button
-              disabled={state.busy}
+              disabled={state.busy || !state.diffReviewed || state.checksPassed}
               onClick={() => void onRunChecks()}
               className="px-2.5 py-1 rounded border border-border bg-surface hover:bg-surface-hover text-foreground disabled:opacity-40"
               data-testid="workflow-run-checks"
@@ -163,7 +179,7 @@ export function GuidedWorkflowBanner({
               Run Checks
             </button>
             <button
-              disabled={state.busy}
+              disabled={state.busy || !state.checksPassed}
               onClick={() => void onInspectDeployPlan()}
               className="px-2.5 py-1 rounded border border-border bg-surface hover:bg-surface-hover text-foreground disabled:opacity-40"
               data-testid="workflow-deploy-plan"

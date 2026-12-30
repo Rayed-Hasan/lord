@@ -278,18 +278,66 @@ export function LifecyclePanel({ workspaceRoot }: { workspaceRoot?: string }) {
   };
 
   const decide = async (approvalId: string, decision: 'approved' | 'denied') => {
-    await postAction({ action: 'beginHumanSession' });
-    await postAction({
-      action: 'decideApproval',
-      runId: run?.id,
-      approvalId,
-      decision,
-      approver: approverName || 'developer',
-    });
+    const selectedRun = run;
+    if (!selectedRun) {
+      setError('Select a lifecycle run before reviewing approvals.');
+      return;
+    }
+    const approval = selectedRun.approvals.find((candidate) => candidate.id === approvalId);
+    if (!approval) {
+      setError('Approval request is no longer available. Refresh the run and review it again.');
+      return;
+    }
+    const lordApi = (window as unknown as {
+      lord?: {
+        lifecycleApprovalProof?: (payload: {
+          root?: string;
+          runId: string;
+          approvalId: string;
+          decision: 'approved' | 'denied';
+          principal: string;
+          toolId: string;
+          environment: string;
+        }) => Promise<{ ok: boolean; cancelled?: boolean; error?: string; proof?: unknown }>;
+      };
+    }).lord;
+    if (!lordApi?.lifecycleApprovalProof) {
+      setError('Remote mutation approval requires the LORD desktop app and its native confirmation dialog.');
+      return;
+    }
+    setBusy(true);
+    setError('');
+    try {
+      const confirmation = await lordApi.lifecycleApprovalProof({
+        ...(workspaceRoot ? { root: workspaceRoot } : {}),
+        runId: selectedRun.id,
+        approvalId,
+        decision,
+        principal: approverName || 'developer',
+        toolId: approval.mutation.toolId,
+        environment: approval.mutation.environment,
+      });
+      if (confirmation.cancelled) return;
+      if (!confirmation.ok || !confirmation.proof) {
+        throw new Error(confirmation.error ?? 'Native approval confirmation failed.');
+      }
+      await postAction({
+        action: 'decideApproval',
+        runId: selectedRun.id,
+        approvalId,
+        decision,
+        approver: approverName || 'developer',
+        proof: confirmation.proof,
+      });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
   };
 
   const executeAction = async (approvalId: string) => {
-    await postAction({ action: 'executeAction', runId: run?.id, approvalId, actor: approverName || 'developer' });
+    await postAction({ action: 'executeAction', runId: run?.id, approvalId });
   };
 
   const toggle = (key: string) => setOpenSections((s) => ({ ...s, [key]: !s[key] }));
@@ -567,7 +615,7 @@ export function LifecyclePanel({ workspaceRoot }: { workspaceRoot?: string }) {
                     <input
                       value={approverName}
                       onChange={(e) => setApproverName(e.target.value)}
-                      placeholder="Approver name"
+                      placeholder="Approval display name"
                       className="flex-1 bg-input border border-input-border rounded px-1.5 py-0.5 text-ui-xs text-foreground outline-none"
                     />
                     <button
