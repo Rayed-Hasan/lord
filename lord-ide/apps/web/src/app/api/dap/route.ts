@@ -7,8 +7,15 @@
 //   stop    { sessionId }
 
 import { NextRequest } from 'next/server';
-import { resolve } from 'path';
-import { validateWorkspaceRoot, DapClient, type DapMessage } from '@lord/core';
+import { readFile } from 'fs/promises';
+import { join, resolve } from 'path';
+import {
+  validateWorkspaceRoot,
+  DapClient,
+  listDapLaunchPresets,
+  type DapMessage,
+  type DapLaunchPreset,
+} from '@lord/core';
 
 const DEFAULT_WORKSPACE_ROOT = resolve(process.cwd(), '../..');
 const sessions = new Map<string, { client: DapClient; events: DapMessage[]; name: string }>();
@@ -124,6 +131,44 @@ export async function POST(req: NextRequest) {
         await entry.client.stop();
         sessions.delete(String(body['sessionId']));
         return Response.json({ ok: true });
+      }
+
+      case 'presets': {
+        const cwd = validateWorkspaceRoot(
+          typeof body['cwd'] === 'string' ? body['cwd'] : null,
+          DEFAULT_WORKSPACE_ROOT,
+        );
+        const builtIn = listDapLaunchPresets();
+        const workspacePresets: Array<DapLaunchPreset & { source: string }> = [];
+        for (const rel of ['.lord/launch.json', '.vscode/launch.json']) {
+          const text = await readFile(join(cwd, rel), 'utf8').catch(() => null);
+          if (!text) continue;
+          try {
+            const parsed = JSON.parse(text) as { configurations?: Array<Record<string, unknown>> };
+            for (const cfg of parsed.configurations ?? []) {
+              const name = String(cfg['name'] ?? 'Workspace configuration');
+              const type = String(cfg['type'] ?? 'custom');
+              const matched = builtIn.find((b) => b.adapterId === type || b.languageId === type);
+              workspacePresets.push({
+                id: `ws:${rel}:${name}`,
+                name: `${name} (${rel})`,
+                adapterId: matched?.adapterId ?? type,
+                command: String(cfg['command'] ?? matched?.command ?? type),
+                args: (cfg['adapterArgs'] as string[] | undefined) ?? matched?.args ?? [],
+                request: cfg['request'] === 'attach' ? 'attach' : 'launch',
+                launchConfig: cfg,
+                installGuidance: matched?.installGuidance,
+                source: rel,
+              });
+            }
+          } catch {
+            // ignore malformed launch.json
+          }
+        }
+        return Response.json({
+          ok: true,
+          presets: [...workspacePresets, ...builtIn.map((p) => ({ ...p, source: 'built-in' }))],
+        });
       }
 
       case 'list': {

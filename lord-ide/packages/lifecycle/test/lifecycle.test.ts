@@ -167,7 +167,8 @@ describe('approval gate', () => {
 
     await expect(service.executeApprovedAction(run.id, approval.id)).rejects.toThrow(/approval is pending/);
 
-    await service.decideApproval(run.id, approval.id, { decision: 'approved', approver: 'bob' });
+    const proof = await service.createApprovalProof(run.id, approval.id, 'approved', 'bob');
+    await service.decideApproval(run.id, approval.id, { decision: 'approved', approver: 'bob', proof });
     const action = await service.executeApprovedAction(run.id, approval.id, { actor: 'bob' });
     expect(action.status).toBe('succeeded');
     expect(action.approvalId).toBe(approval.id);
@@ -187,7 +188,8 @@ describe('approval gate', () => {
       toolId: 'terraform.destroy',
       input: { cwd: 'infra' },
     });
-    await service.decideApproval(run.id, approval.id, { decision: 'denied', approver: 'bob', note: 'no' });
+    const proof = await service.createApprovalProof(run.id, approval.id, 'denied', 'bob');
+    await service.decideApproval(run.id, approval.id, { decision: 'denied', approver: 'bob', proof, note: 'no' });
     await expect(service.executeApprovedAction(run.id, approval.id)).rejects.toThrow(/approval is denied/);
   });
 
@@ -207,7 +209,7 @@ describe('approval gate', () => {
 describe('completion evidence', () => {
   it('cannot complete without evidence', async () => {
     const run = await service.createRun({ goal: 'nothing' });
-    await expect(service.completeRun(run.id)).rejects.toThrow(/no passing/);
+    await expect(service.completeRun(run.id)).rejects.toThrow(/passing check/i);
   });
 
   it('completes with recorded evidence and summary', async () => {
@@ -243,5 +245,186 @@ describe('store artifacts', () => {
     expect(ref.path).toContain(run.id);
     const onDisk = readFileSync(join(root, ref.path), 'utf8');
     expect(onDisk).toBe('{"a":1}');
+  });
+});
+
+describe('unified policy enforcement & hardening', () => {
+  it('blocks remote-mutate tools in runCheck and executeToolDirect', async () => {
+    const run = await service.createRun({ goal: 'block remote in checks' });
+    await expect(
+      service.runCheck(run.id, { toolId: 'terraform.apply', input: { cwd: '.' } }),
+    ).rejects.toThrow(/remote-mutate/);
+    await expect(
+      service.executeToolDirect('terraform.apply', { cwd: '.' }),
+    ).rejects.toThrow(/remote-mutate/);
+  });
+
+  it('rejects arbitrary approver names, forged proofs, and non-human principals', async () => {
+    const run = await service.createRun({ goal: 'approval identity' });
+    const approval = await service.requestApproval(run.id, {
+      environment: 'staging',
+      summary: 'apply',
+      toolId: 'terraform.apply',
+      input: { cwd: 'infra' },
+    });
+
+    await expect(
+      service.decideApproval(run.id, approval.id, { decision: 'approved', approver: 'bob' }),
+    ).rejects.toThrow(/verified human approval proof/);
+
+    await expect(
+      service.decideApproval(run.id, approval.id, {
+        decision: 'approved',
+        approver: 'bob',
+        proof: { kind: 'hmac-sha256', principal: 'bob', signature: '00'.repeat(32) },
+      }),
+    ).rejects.toThrow(/signature verification failed/);
+
+    await expect(
+      service.createApprovalProof(run.id, approval.id, 'approved', 'agent'),
+    ).rejects.toThrow(/not a valid human principal/);
+  });
+
+  it('blocks execution if approval fingerprint or input is tampered with', async () => {
+    const run = await service.createRun({ goal: 'tamper check' });
+    const approval = await service.requestApproval(run.id, {
+      environment: 'staging',
+      summary: 'apply',
+      toolId: 'terraform.apply',
+      input: { cwd: 'infra', vars: { env: 'staging' } },
+    });
+    const proof = await service.createApprovalProof(run.id, approval.id, 'approved', 'alice');
+    await service.decideApproval(run.id, approval.id, { decision: 'approved', proof });
+
+    const persisted = await service.getRun(run.id);
+    persisted.approvals[0]!.mutation.input = { cwd: 'prod-infra', vars: { env: 'prod' } };
+    await service.store.save(persisted);
+
+    await expect(service.executeApprovedAction(run.id, approval.id)).rejects.toThrow(/fingerprint/i);
+  });
+
+  it('enforces completion requirements by runType', async () => {
+    const localRun = await service.createRun({ goal: 'fix bug', runType: 'local-change' });
+    await service.runCheck(localRun.id, { toolId: 'workspace.read_file', input: { path: 'hello.txt' } });
+    await expect(service.completeRun(localRun.id)).rejects.toThrow(/Passing test check/);
+
+    await service.runCheck(localRun.id, {
+      name: 'unit tests',
+      kind: 'test',
+      toolId: 'runner.exec',
+      input: { command: 'node', args: ['-e', 'console.log("pass")'] },
+    });
+    const completedLocal = await service.completeRun(localRun.id);
+    expect(completedLocal.status).toBe('completed');
+    expect(completedLocal.completion?.runType).toBe('local-change');
+    expect(completedLocal.completion?.requirements.every((r) => r.satisfied)).toBe(true);
+
+    const stagingRun = await service.createRun({ goal: 'deploy staging', runType: 'staging-deploy' });
+    await service.runCheck(stagingRun.id, {
+      name: 'tf plan',
+      kind: 'plan',
+      toolId: 'terraform.plan',
+      input: { cwd: '.' },
+    });
+    await expect(service.completeRun(stagingRun.id)).rejects.toThrow(/Approved remote action/);
+
+    const appr = await service.requestApproval(stagingRun.id, {
+      environment: 'staging',
+      summary: 'apply staging',
+      toolId: 'terraform.apply',
+      input: { cwd: '.' },
+    });
+    const proof = await service.createApprovalProof(stagingRun.id, appr.id, 'approved', 'alice');
+    await service.decideApproval(stagingRun.id, appr.id, { decision: 'approved', proof });
+    await service.executeApprovedAction(stagingRun.id, appr.id);
+    await expect(service.completeRun(stagingRun.id)).rejects.toThrow(/health or deployment proof/);
+
+    await service.addProof(stagingRun.id, {
+      kind: 'health',
+      environment: 'staging',
+      toolId: 'workspace.read_file',
+      input: { path: 'hello.txt' },
+    });
+    const completedStaging = await service.completeRun(stagingRun.id);
+    expect(completedStaging.status).toBe('completed');
+  });
+
+  it('enforces unattended command allowlist and local-write approval', async () => {
+    const run = await service.createRun({ goal: 'agent check', actor: 'agent' });
+    await expect(
+      service.runCheck(run.id, {
+        toolId: 'workspace.apply_edit',
+        input: { path: 'hello.txt', content: 'mutated' },
+        actor: 'agent',
+        unattended: true,
+      }),
+    ).rejects.toThrow(/local-write tool/);
+
+    await expect(
+      service.executeToolDirect(
+        'runner.exec',
+        { command: 'bash', args: ['-c', 'echo hi'] },
+        { actor: 'agent', unattended: true },
+      ),
+    ).rejects.toThrow(/unattended allowlist/);
+
+    const allowed = await service.runCheck(run.id, {
+      kind: 'test',
+      toolId: 'runner.exec',
+      input: { command: 'node', args: ['-e', 'console.log("ok")'] },
+      actor: 'agent',
+      unattended: true,
+    });
+    expect(allowed.resultStatus).toBe('passed');
+  });
+
+  it('redacts secrets from persisted inputs, outputs, and artifacts and isolates env', async () => {
+    process.env['LORD_TEST_SECRET_TOKEN'] = 'super-secret-value-12345';
+    try {
+      const run = await service.createRun({ goal: 'secret test' });
+      const check = await service.runCheck(run.id, {
+        toolId: 'runner.exec',
+        input: {
+          command: 'node',
+          args: ['-e', 'console.log(process.env.LORD_TEST_SECRET_TOKEN || "isolated"); console.log("Bearer my-secret-jwt-token-xyz");'],
+          env: { MY_API_TOKEN: 'ghp_123456789012345678901234567890' },
+        },
+      });
+      expect(check.resultStatus).toBe('passed');
+      const out = check.output as { stdout: string };
+      expect(out.stdout).toContain('isolated');
+      expect(out.stdout).not.toContain('super-secret-value-12345');
+      expect(out.stdout).not.toContain('my-secret-jwt-token-xyz');
+      expect((check.input['env'] as Record<string, string>)['MY_API_TOKEN']).toBe('[REDACTED]');
+
+      const runJson = readFileSync(join(root, '.lord', 'lifecycle', run.id, 'run.json'), 'utf8');
+      expect(runJson).not.toContain('ghp_123456789012345678901234567890');
+      expect(runJson).not.toContain('my-secret-jwt-token-xyz');
+      expect(check.artifactIds.length).toBeGreaterThanOrEqual(2);
+    } finally {
+      delete process.env['LORD_TEST_SECRET_TOKEN'];
+    }
+  });
+
+  it('terminates child processes on abort', async () => {
+    const runner = new UniversalRunner({ defaultTimeoutMs: 10_000, killGraceMs: 200 });
+    const ac = new AbortController();
+    setTimeout(() => ac.abort(), 150);
+    const res = await runner.exec({
+      command: 'node',
+      args: ['-e', 'setInterval(() => {}, 1000)'],
+      signal: ac.signal,
+    });
+    expect(res.cancelled).toBe(true);
+    expect(res.exitCode).toBe(130);
+  });
+
+  it('recommends checks from the DevOps graph and persists recommendations.json', async () => {
+    const run = await service.createRun({ goal: 'verify app change', runType: 'local-change' });
+    const analysis = await service.recommendChecks(run.id, ['src/app.ts']);
+    expect(analysis.changedFiles).toEqual(['src/app.ts']);
+    expect(analysis.recommendations.some((r) => r.toolId === 'runner.exec' && r.kind === 'test')).toBe(true);
+    const fresh = await service.getRun(run.id);
+    expect(fresh.artifacts.some((a) => a.name === 'recommendations.json')).toBe(true);
   });
 });

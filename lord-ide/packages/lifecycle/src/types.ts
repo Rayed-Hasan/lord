@@ -5,6 +5,13 @@
 
 export type ToolRiskLevel = 'read' | 'local-write' | 'remote-mutate';
 export type LifecycleStage = 'change' | 'checks' | 'approval-action' | 'proof';
+export type LifecycleRunType =
+  | 'local-change'
+  | 'staging-deploy'
+  | 'production-deploy'
+  | 'security-audit'
+  | 'generic';
+export type LifecycleExecutionMode = 'check' | 'direct' | 'action' | 'proof';
 export type LifecycleRunStatus =
   | 'draft'
   | 'active'
@@ -136,9 +143,25 @@ export interface PlannedMutation {
   rollback?: string;
 }
 
+export interface ApprovalProof {
+  kind: 'hmac-sha256';
+  principal: string;
+  signature: string;
+  issuedAt?: number;
+}
+
+export interface ApprovalVerification {
+  verified: boolean;
+  method: 'hmac-sha256';
+  principal: string;
+  verifiedAt: number;
+  proofDigest: string;
+}
+
 export interface LifecycleApproval {
   id: string;
   fingerprint: string;
+  challenge: string;
   mutation: PlannedMutation;
   requestedBy: string;
   requestedAt: number;
@@ -147,6 +170,7 @@ export interface LifecycleApproval {
   decidedAt?: number;
   note?: string;
   expiresAt?: number;
+  verification?: ApprovalVerification;
 }
 
 export interface LifecycleProof {
@@ -158,6 +182,7 @@ export interface LifecycleProof {
   summary: string;
   capturedAt: number;
   data?: unknown;
+  error?: string;
   artifactIds: string[];
   comparison?: {
     before?: unknown;
@@ -166,16 +191,25 @@ export interface LifecycleProof {
   };
 }
 
+export interface CompletionRequirementCheck {
+  requirement: string;
+  satisfied: boolean;
+  evidenceIds: string[];
+}
+
 export interface LifecycleCompletion {
   completedAt: number;
+  runType: LifecycleRunType;
   summary: string;
   evidenceIds: string[];
+  requirements: CompletionRequirementCheck[];
 }
 
 export interface LifecycleRun {
   id: string;
   title: string;
   goal: string;
+  runType: LifecycleRunType;
   status: LifecycleRunStatus;
   workspaceRoot: string;
   actor: string;
@@ -194,6 +228,7 @@ export interface LifecycleRunSummary {
   id: string;
   title: string;
   goal: string;
+  runType: LifecycleRunType;
   status: LifecycleRunStatus;
   workspaceRoot: string;
   actor: string;

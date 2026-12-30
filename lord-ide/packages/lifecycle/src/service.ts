@@ -4,23 +4,42 @@
 // through the typed catalog: schema-validated inputs, structured argv, timeouts,
 // cancellation, and captured artifacts. No agent-facing raw shell strings.
 
-import { randomUUID } from 'crypto';
+import { randomBytes, randomUUID } from 'crypto';
 import { mkdir, readFile, readdir, stat, writeFile } from 'fs/promises';
 import { dirname, join, resolve } from 'path';
-import { resolvePathInsideRoot } from '@lord/core';
+import {
+  analyzeGraphImpact,
+  getOrRefreshDevOpsGraph,
+  resolvePathInsideRoot,
+  type ImpactAnalysis,
+} from '@lord/core';
 import { executeDevOpsAction, type CommandExecutor } from '@lord/devops';
 import { parse as parseYaml } from 'yaml';
 import { TOOL_CATALOG, toolContract } from './catalog.js';
+import {
+  LifecyclePolicyError,
+  computeApprovalFingerprint,
+  evaluateCompletionRequirements,
+  evaluateExecutionPolicy,
+  redactSecretValues,
+  redactSecrets,
+  signApprovalDecision,
+  verifyApprovalProof,
+  type ExecutionPolicyContext,
+} from './policy.js';
 import { UniversalRunner, RunnerCancelledError, type ExecResult } from './runner.js';
-import { stableStringify, validateToolInput } from './schema.js';
-import { LifecycleRunStore, sha256Text } from './store.js';
+import { validateToolInput } from './schema.js';
+import { LifecycleRunStore } from './store.js';
 import type {
+  ApprovalDecision,
+  ApprovalProof,
   ChangeEvidence,
   CommandSpec,
   LifecycleApproval,
   LifecycleCheck,
   LifecycleProof,
   LifecycleRun,
+  LifecycleRunType,
   PlannedMutation,
   ToolInvocationRecord,
 } from './types.js';
@@ -32,12 +51,15 @@ export interface LifecycleServiceOptions {
   executor?: CommandExecutor;
   store?: LifecycleRunStore;
   now?: () => number;
+  /** Host-only HMAC secret used to sign and verify human approval proofs. */
+  approvalSecret?: string | Buffer;
 }
 
 export interface CreateRunInput {
   goal: string;
   title?: string | undefined;
   actor?: string | undefined;
+  runType?: LifecycleRunType | undefined;
 }
 
 export interface CaptureChangeInput {
@@ -54,6 +76,9 @@ export interface RunCheckInput {
   toolId: string;
   input?: Record<string, unknown> | undefined;
   timeoutMs?: number | undefined;
+  actor?: string | undefined;
+  unattended?: boolean | undefined;
+  localWriteApproved?: boolean | undefined;
 }
 
 export interface RequestApprovalInput {
@@ -69,7 +94,8 @@ export interface RequestApprovalInput {
 
 export interface DecideApprovalInput {
   decision: 'approved' | 'denied';
-  approver: string;
+  approver?: string | undefined;
+  proof?: ApprovalProof | undefined;
   note?: string | undefined;
 }
 
@@ -116,18 +142,61 @@ export class LifecycleService {
   private readonly executor: CommandExecutor;
   private readonly now: () => number;
   private readonly controllers = new Map<string, AbortController>();
+  private approvalSecret?: Buffer;
 
   constructor(workspaceRoot: string, options: LifecycleServiceOptions = {}) {
     this.workspaceRoot = resolve(workspaceRoot);
     this.store = options.store ?? new LifecycleRunStore(this.workspaceRoot);
     this.runner = options.runner ?? new UniversalRunner();
     this.now = options.now ?? (() => Date.now());
+    if (options.approvalSecret) {
+      this.approvalSecret = Buffer.isBuffer(options.approvalSecret)
+        ? options.approvalSecret
+        : Buffer.from(options.approvalSecret, 'utf8');
+    }
     this.executor =
       options.executor ??
       ({
         exec: (command: string, args: string[], opts?: { cwd?: string }) =>
           this.runner.exec({ command, args, cwd: opts?.cwd }),
       } satisfies CommandExecutor);
+  }
+
+  private async getApprovalSecret(): Promise<Buffer> {
+    if (this.approvalSecret) return this.approvalSecret;
+    const secretFile = join(this.store.rootDir, '.approval-secret');
+    try {
+      const existing = await readFile(secretFile, 'utf8');
+      const buf = Buffer.from(existing.trim(), 'hex');
+      if (buf.length >= 16) {
+        this.approvalSecret = buf;
+        return buf;
+      }
+    } catch {
+      // generate below
+    }
+    await this.store.ensure();
+    const generated = randomBytes(32);
+    await writeFile(secretFile, generated.toString('hex'), { encoding: 'utf8', mode: 0o600 }).catch(() => {});
+    this.approvalSecret = generated;
+    return generated;
+  }
+
+  /**
+   * Host-only helper to create a cryptographic human approval proof for a
+   * pending approval. Never expose this to untrusted agents.
+   */
+  public async createApprovalProof(
+    runId: string,
+    approvalId: string,
+    decision: Extract<ApprovalDecision, 'approved' | 'denied'>,
+    principal: string,
+  ): Promise<ApprovalProof> {
+    const run = await this.getRun(runId);
+    const approval = run.approvals.find((a) => a.id === approvalId);
+    if (!approval) throw new Error(`Approval not found: ${approvalId}`);
+    const secret = await this.getApprovalSecret();
+    return signApprovalDecision(secret, run.id, approval, decision, principal);
   }
 
   // ─── Run lifecycle ────────────────────────────────────────────────────────
@@ -140,6 +209,7 @@ export class LifecycleService {
       id: `run-${now.toString(36)}-${randomUUID().slice(0, 8)}`,
       title: input.title?.trim() || goal.slice(0, 80),
       goal,
+      runType: input.runType ?? 'generic',
       status: 'draft',
       workspaceRoot: this.workspaceRoot,
       actor: input.actor ?? 'developer',
@@ -198,14 +268,43 @@ export class LifecycleService {
     return run;
   }
 
+  // ─── Graph-driven recommendations ─────────────────────────────────────────
+
+  public async recommendChecks(runId: string, changedFiles?: string[]): Promise<ImpactAnalysis> {
+    const run = await this.getRun(runId);
+    const files = changedFiles && changedFiles.length > 0
+      ? changedFiles
+      : run.change.diffs.map((d) => d.path);
+    const graph = await getOrRefreshDevOpsGraph(this.workspaceRoot);
+    const analysis = analyzeGraphImpact(graph, files);
+    const artifact = await this.store.writeArtifact(
+      run.id,
+      'recommendations.json',
+      JSON.stringify(analysis, null, 2),
+      'report',
+      'application/json',
+    );
+    run.artifacts.push(artifact);
+    run.updatedAt = this.now();
+    await this.store.save(run);
+    return analysis;
+  }
+
   // ─── Checks ───────────────────────────────────────────────────────────────
 
   public async runCheck(runId: string, input: RunCheckInput): Promise<LifecycleCheck> {
     const run = await this.getRun(runId);
     const contract = this.requireContract(input.toolId);
-    const toolInput = validateToolInput(contract.inputSchema, input.input ?? {});
+    const actor = input.actor ?? run.actor;
+    const { validatedInput } = this.enforcePolicy(contract, input.input ?? {}, {
+      mode: 'check',
+      actor,
+      unattended: input.unattended,
+      localWriteApproved: input.localWriteApproved,
+      now: this.now(),
+    });
     const check: LifecycleCheck = {
-      ...(await this.baseInvocation(run, 'check', contract, toolInput)),
+      ...(await this.baseInvocation(run, 'check', contract, validatedInput, actor)),
       name: input.name ?? contract.title,
       kind: input.kind ?? contract.checkKind ?? 'other',
       resultStatus: 'running',
@@ -214,7 +313,7 @@ export class LifecycleService {
     run.updatedAt = this.now();
     await this.store.save(run);
 
-    const outcome = await this.executeRecorded(run, check, contract, toolInput, input.timeoutMs);
+    const outcome = await this.executeRecorded(run, check, contract, validatedInput, input.timeoutMs);
     if (outcome.cancelled) {
       check.status = 'cancelled';
       check.resultStatus = 'skipped';
@@ -233,7 +332,10 @@ export class LifecycleService {
     const run = await this.getRun(runId);
     const contract = this.requireContract(input.toolId);
     if (contract.risk !== 'remote-mutate') {
-      throw new Error(`${contract.id} is ${contract.risk}; only remote-mutate tools require approval`);
+      throw new LifecyclePolicyError(
+        'APPROVAL_NOT_NEEDED',
+        `${contract.id} is ${contract.risk}; only remote-mutate tools require approval`,
+      );
     }
     const toolInput = validateToolInput(contract.inputSchema, input.input ?? {});
     const mutation: PlannedMutation = {
@@ -247,12 +349,11 @@ export class LifecycleService {
     };
     if (!mutation.environment) throw new Error('Approval requires a target environment');
     if (!mutation.summary) throw new Error('Approval requires a mutation summary');
-    const fingerprint = sha256Text(
-      stableStringify({ toolId: mutation.toolId, environment: mutation.environment, input: mutation.input }),
-    );
+    const fingerprint = computeApprovalFingerprint(mutation.toolId, mutation.environment, mutation.input);
     const approval: LifecycleApproval = {
       id: `appr-${randomUUID().slice(0, 8)}`,
       fingerprint,
+      challenge: randomBytes(16).toString('hex'),
       mutation,
       requestedBy: run.actor,
       requestedAt: this.now(),
@@ -271,25 +372,28 @@ export class LifecycleService {
     const approval = run.approvals.find((a) => a.id === approvalId);
     if (!approval) throw new Error(`Approval not found: ${approvalId}`);
     if (approval.decision !== 'pending') throw new Error(`Approval already ${approval.decision}`);
-    if (approval.expiresAt && approval.expiresAt < this.now()) {
+    const now = this.now();
+    if (approval.expiresAt && approval.expiresAt < now) {
       approval.decision = 'expired';
-      approval.decidedAt = this.now();
-      run.updatedAt = this.now();
+      approval.decidedAt = now;
+      run.updatedAt = now;
       await this.store.save(run);
-      throw new Error('Approval request has expired');
+      throw new LifecyclePolicyError('APPROVAL_EXPIRED', 'Approval request has expired');
     }
-    if (!input.approver?.trim()) throw new Error('Approval decision requires an approver identity');
+    const secret = await this.getApprovalSecret();
+    const verification = verifyApprovalProof(secret, run.id, approval, input.decision, input.proof, now);
     approval.decision = input.decision;
-    approval.approver = input.approver.trim();
-    approval.decidedAt = this.now();
-    approval.note = input.note;
-    run.updatedAt = this.now();
+    approval.approver = verification.principal;
+    approval.verification = verification;
+    approval.decidedAt = now;
+    approval.note = input.note ? redactSecrets(input.note) : undefined;
+    run.updatedAt = now;
     await this.refreshStatus(run);
     await this.store.save(run);
     return approval;
   }
 
-  /** Execute an approved remote mutation. Fails closed unless decision === 'approved'. */
+  /** Execute an approved remote mutation. Fails closed unless verified human approval matches exact tool, env, and input. */
   public async executeApprovedAction(
     runId: string,
     approvalId: string,
@@ -298,28 +402,35 @@ export class LifecycleService {
     const run = await this.getRun(runId);
     const approval = run.approvals.find((a) => a.id === approvalId);
     if (!approval) throw new Error(`Approval not found: ${approvalId}`);
-    if (approval.decision !== 'approved') {
-      throw new Error(`Remote mutation blocked: approval is ${approval.decision}`);
+    const now = this.now();
+    if (approval.decision === 'approved' && approval.expiresAt !== undefined && approval.expiresAt < now) {
+      approval.decision = 'expired';
+      run.updatedAt = now;
+      await this.store.save(run);
     }
     const contract = this.requireContract(approval.mutation.toolId);
-    if (contract.risk !== 'remote-mutate') {
-      throw new Error(`${contract.id} is not a remote-mutate tool`);
-    }
+    const actor = options.actor ?? `approver:${approval.approver ?? 'unknown'}`;
+    const { validatedInput } = this.enforcePolicy(contract, approval.mutation.input, {
+      mode: 'action',
+      actor,
+      approval,
+      now,
+    });
     const action = await this.baseInvocation(
       run,
       'action',
       contract,
-      approval.mutation.input,
+      validatedInput,
+      actor,
     );
-    action.actor = options.actor ?? `approver:${approval.approver}`;
     action.approvalId = approval.id;
     action.rollback = approval.mutation.rollback ?? contract.rollbackHint;
-    action.command = this.previewCommand(contract, approval.mutation.input);
+    action.command = this.previewCommand(contract, validatedInput);
     run.actions.push(action);
-    run.updatedAt = this.now();
+    run.updatedAt = now;
     await this.store.save(run);
 
-    const outcome = await this.executeRecorded(run, action, contract, approval.mutation.input, options.timeoutMs, options.signal);
+    const outcome = await this.executeRecorded(run, action, contract, validatedInput, options.timeoutMs, options.signal);
     if (outcome.cancelled) action.status = 'cancelled';
     await this.finishInvocation(run, action, outcome);
     await this.refreshStatus(run);
@@ -332,10 +443,11 @@ export class LifecycleService {
   public async addProof(runId: string, input: AddProofInput): Promise<LifecycleProof> {
     const run = await this.getRun(runId);
     const contract = this.requireContract(input.toolId);
-    if (contract.risk !== 'read') {
-      throw new Error(`${contract.id} is ${contract.risk}; proof requires a read tool`);
-    }
-    const toolInput = validateToolInput(contract.inputSchema, input.input ?? {});
+    const { validatedInput } = this.enforcePolicy(contract, input.input ?? {}, {
+      mode: 'proof',
+      actor: run.actor,
+      now: this.now(),
+    });
     const proof: LifecycleProof = {
       id: `proof-${randomUUID().slice(0, 8)}`,
       kind: input.kind,
@@ -351,15 +463,28 @@ export class LifecycleService {
     run.updatedAt = this.now();
     await this.store.save(run);
 
-    const outcome = await this.executeTool(contract, toolInput, { timeoutMs: contract.timeoutMs });
+    const outcome = await this.executeTool(contract, validatedInput, { timeoutMs: contract.timeoutMs });
     const failed = outcome.error !== undefined || (outcome.exitCode !== undefined && outcome.exitCode !== 0);
     proof.status = outcome.cancelled ? 'skipped' : failed ? 'failed' : 'passed';
     proof.capturedAt = this.now();
-    proof.data = this.capProofData(outcome.output);
+    const safeOutput = redactSecretValues(outcome.output);
+    const safeError = outcome.error ? redactSecrets(outcome.error) : undefined;
+    proof.data = this.capProofData(safeOutput);
+    if (safeError) proof.error = safeError;
     const artifact = await this.store.writeArtifact(
       run.id,
       `${proof.id}.json`,
-      JSON.stringify({ toolId: contract.id, input: toolInput, output: outcome.output, exitCode: outcome.exitCode, error: outcome.error }, null, 2),
+      JSON.stringify(
+        {
+          toolId: contract.id,
+          input: redactSecretValues(validatedInput),
+          output: safeOutput,
+          exitCode: outcome.exitCode,
+          error: safeError,
+        },
+        null,
+        2,
+      ),
       'proof',
       'application/json',
     );
@@ -374,26 +499,30 @@ export class LifecycleService {
     const run = await this.getRun(runId);
     if (run.status === 'cancelled' || run.status === 'completed') return run;
     const pendingApprovals = run.approvals.filter((a) => a.decision === 'pending');
-    if (pendingApprovals.length > 0) throw new Error('Cannot complete: approvals still pending');
+    if (pendingApprovals.length > 0) {
+      throw new LifecyclePolicyError('PENDING_APPROVALS', 'Cannot complete: approvals still pending');
+    }
     const running = [...run.checks, ...run.actions].filter((i) => i.status === 'running' || i.status === 'pending');
-    if (running.length > 0) throw new Error('Cannot complete: tool invocations still running');
-    const evidenceCount =
-      run.checks.filter((c) => c.resultStatus === 'passed').length +
-      run.actions.filter((a) => a.status === 'succeeded').length +
-      run.proof.filter((p) => p.status === 'passed').length;
-    if (evidenceCount === 0) {
-      throw new Error('Cannot complete: no passing check, action, or proof evidence recorded');
+    if (running.length > 0) {
+      throw new LifecyclePolicyError('INVOCATIONS_RUNNING', 'Cannot complete: tool invocations still running');
+    }
+    const evaluation = evaluateCompletionRequirements(run);
+    if (!evaluation.ok) {
+      throw new LifecyclePolicyError(
+        'COMPLETION_REQUIREMENTS_NOT_MET',
+        `Cannot complete ${run.runType ?? 'generic'} run: missing ${evaluation.missing.join('; ')}`,
+      );
     }
     const failed = run.checks.filter((c) => c.resultStatus === 'failed').length;
     run.status = 'completed';
     run.completion = {
       completedAt: this.now(),
-      summary: summary ?? `Completed with ${evidenceCount} evidence item(s)${failed ? `, ${failed} failed check(s)` : ''}.`,
-      evidenceIds: [
-        ...run.checks.filter((c) => c.resultStatus === 'passed').map((c) => c.id),
-        ...run.actions.filter((a) => a.status === 'succeeded').map((a) => a.id),
-        ...run.proof.filter((p) => p.status === 'passed').map((p) => p.id),
-      ],
+      runType: run.runType ?? 'generic',
+      summary:
+        summary ??
+        `Completed ${run.runType ?? 'generic'} run with ${evaluation.evidenceIds.length} evidence item(s)${failed ? `, ${failed} failed check(s)` : ''}.`,
+      evidenceIds: evaluation.evidenceIds,
+      requirements: evaluation.requirements,
     };
     run.updatedAt = this.now();
     await this.store.save(run);
@@ -434,20 +563,39 @@ export class LifecycleService {
   public async executeToolDirect(
     toolId: string,
     input: Record<string, unknown> = {},
-    options: { timeoutMs?: number; signal?: AbortSignal } = {},
+    options: {
+      timeoutMs?: number;
+      signal?: AbortSignal;
+      actor?: string;
+      unattended?: boolean;
+      localWriteApproved?: boolean;
+    } = {},
   ): Promise<{ output: unknown; exitCode?: number }> {
     const contract = this.requireContract(toolId);
-    const validated = validateToolInput(contract.inputSchema, input);
-    if (contract.risk === 'remote-mutate') {
-      throw new Error(`${contract.id} is remote-mutate; it must go through an approved lifecycle action`);
-    }
-    const outcome = await this.executeTool(contract, validated, options);
-    if (outcome.error) throw new Error(outcome.error);
+    const { validatedInput } = this.enforcePolicy(contract, input, {
+      mode: 'direct',
+      actor: options.actor ?? 'developer',
+      unattended: options.unattended,
+      localWriteApproved: options.localWriteApproved,
+      now: this.now(),
+    });
+    const outcome = await this.executeTool(contract, validatedInput, options);
+    if (outcome.error) throw new Error(redactSecrets(outcome.error));
     if (outcome.cancelled) throw new RunnerCancelledError();
-    return { output: outcome.output, exitCode: outcome.exitCode };
+    return { output: redactSecretValues(outcome.output), exitCode: outcome.exitCode };
   }
 
   // ─── Internals ────────────────────────────────────────────────────────────
+
+  private enforcePolicy(
+    contract: ToolContract,
+    rawInput: Record<string, unknown>,
+    context: ExecutionPolicyContext,
+  ): { validatedInput: Record<string, unknown> } {
+    const validatedInput = validateToolInput(contract.inputSchema, rawInput);
+    evaluateExecutionPolicy(contract, validatedInput, context);
+    return { validatedInput };
+  }
 
   private requireContract(toolId: string): ToolContract {
     const contract = toolContract(toolId);
@@ -460,6 +608,7 @@ export class LifecycleService {
     stage: 'check' | 'action' | 'proof',
     contract: ToolContract,
     input: Record<string, unknown>,
+    actor = run.actor,
   ): Promise<ToolInvocationRecord> {
     return {
       id: `${stage}-${randomUUID().slice(0, 8)}`,
@@ -467,8 +616,8 @@ export class LifecycleService {
       toolId: contract.id,
       risk: contract.risk,
       status: 'pending' as const,
-      actor: run.actor,
-      input,
+      actor,
+      input: redactSecretValues(input),
       artifactIds: [] as string[],
       startedAt: this.now(),
     };
@@ -514,22 +663,50 @@ export class LifecycleService {
   ): Promise<void> {
     record.finishedAt = this.now();
     record.durationMs = record.startedAt ? record.finishedAt - record.startedAt : undefined;
-    record.output = outcome.output;
-    record.outputSummary = summarizeOutput(outcome.output ?? outcome.error);
+    const safeOutput = outcome.output !== undefined ? redactSecretValues(outcome.output) : undefined;
+    const safeError = outcome.error !== undefined ? redactSecrets(outcome.error) : undefined;
+    record.output = safeOutput;
+    record.outputSummary = summarizeOutput(safeOutput ?? safeError);
     record.exitCode = outcome.exitCode;
-    record.error = outcome.error;
-    if (outcome.command) record.command = outcome.command;
-    if (outcome.output !== undefined) {
-      const artifact = await this.store.writeArtifact(
-        run.id,
-        `${record.id}.json`,
-        JSON.stringify({ toolId: record.toolId, input: record.input, output: outcome.output, exitCode: outcome.exitCode, error: outcome.error }, null, 2),
-        'json',
-        'application/json',
-      );
-      record.artifactIds.push(artifact.id);
-      run.artifacts.push(artifact);
+    record.error = safeError;
+    if (outcome.command) record.command = redactSecretValues(outcome.command);
+
+    const jsonArtifact = await this.store.writeArtifact(
+      run.id,
+      `${record.id}.json`,
+      JSON.stringify(
+        {
+          toolId: record.toolId,
+          actor: record.actor,
+          command: record.command,
+          input: record.input,
+          output: safeOutput,
+          exitCode: outcome.exitCode,
+          error: safeError,
+          durationMs: record.durationMs,
+        },
+        null,
+        2,
+      ),
+      'json',
+      'application/json',
+    );
+    record.artifactIds.push(jsonArtifact.id);
+    run.artifacts.push(jsonArtifact);
+
+    const outObj = (safeOutput && typeof safeOutput === 'object' ? safeOutput : null) as Record<string, unknown> | null;
+    if (record.command && outObj && (typeof outObj['stdout'] === 'string' || typeof outObj['stderr'] === 'string')) {
+      const logArtifact = await this.store.writeCommandLog(run.id, record.id, {
+        command: [record.command.command, ...(record.command.args ?? [])].join(' '),
+        stdout: String(outObj['stdout'] ?? ''),
+        stderr: String(outObj['stderr'] ?? safeError ?? ''),
+        exitCode: outcome.exitCode ?? (safeError ? 1 : 0),
+        durationMs: record.durationMs ?? 0,
+      });
+      record.artifactIds.push(logArtifact.id);
+      run.artifacts.push(logArtifact);
     }
+
     if (outcome.cancelled || record.status === 'cancelled') {
       record.status = 'cancelled';
       if ('resultStatus' in record) record.resultStatus = 'skipped';

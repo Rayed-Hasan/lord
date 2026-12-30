@@ -1,7 +1,8 @@
-import type { LanguageContribution } from './types.js';
+import type { DapLaunchPreset, LanguageContribution, ToolInstallGuidance } from './types.js';
 
 const YAML_SCHEMA_RULES: NonNullable<LanguageContribution['schemas']> = [
   { id: 'kubernetes', match: { fileNames: ['kustomization.yaml', 'kustomization.yml'] }, schema: 'kubernetes', priority: 100 },
+  { id: 'helm-chart', match: { fileNames: ['Chart.yaml', 'Chart.yml'] }, schema: 'helm-chart', priority: 95 },
   { id: 'helm-values', match: { fileNames: ['values.yaml', 'values.yml'], projectFiles: ['Chart.yaml'] }, schema: 'helm-values', priority: 90 },
   { id: 'compose', match: { fileNames: ['docker-compose.yml', 'docker-compose.yaml', 'compose.yml', 'compose.yaml'] }, schema: 'compose', priority: 80 },
   { id: 'github-actions', match: { fileNames: ['.github/workflows/*.yml', '.github/workflows/*.yaml'], extensions: ['.yml', '.yaml'], contains: ['jobs:'] }, schema: 'github-actions', priority: 70 },
@@ -17,7 +18,35 @@ export const LANGUAGE_CONTRIBUTIONS: LanguageContribution[] = [
     monacoLanguage: 'typescript',
     textMateScope: 'source.ts',
     treeSitterGrammar: 'typescript',
-    lsp: { command: 'typescript-language-server', args: ['--stdio'], fileTypes: ['typescript', 'javascript'] },
+    parsingStrategy: ['monarch', 'lsp', 'regex-extractor'],
+    lsp: {
+      command: 'typescript-language-server',
+      args: ['--stdio'],
+      fileTypes: ['typescript', 'javascript'],
+      installGuidance: {
+        binary: 'typescript-language-server',
+        summary: 'Install TypeScript Language Server globally via npm/pnpm.',
+        commands: ['npm install -g typescript-language-server typescript'],
+      },
+    },
+    dap: {
+      id: 'node-inspect',
+      command: 'node',
+      args: ['--inspect-brk=9229'],
+      fileTypes: ['typescript', 'javascript'],
+      configuration: { type: 'node', request: 'launch' },
+      launchPresets: [
+        {
+          id: 'node-current-script',
+          name: 'Node: Run current script',
+          adapterId: 'node-inspect',
+          command: 'node',
+          args: ['--inspect-brk=9229'],
+          request: 'launch',
+          launchConfig: { program: '${file}', cwd: '.' },
+        },
+      ],
+    },
     tasks: [
       { id: 'typecheck', label: 'Typecheck', kind: 'build', command: 'pnpm', args: ['typecheck'], requiresApproval: false },
       { id: 'test', label: 'Test', kind: 'test', command: 'pnpm', args: ['test'], requiresApproval: false },
@@ -30,13 +59,48 @@ export const LANGUAGE_CONTRIBUTIONS: LanguageContribution[] = [
     monacoLanguage: 'python',
     textMateScope: 'source.python',
     treeSitterGrammar: 'python',
-    lsp: { command: 'pyright-langserver', args: ['--stdio'], fileTypes: ['python'] },
+    parsingStrategy: ['monarch', 'lsp', 'regex-extractor'],
+    lsp: {
+      command: 'pyright-langserver',
+      args: ['--stdio'],
+      fileTypes: ['python'],
+      installGuidance: {
+        binary: 'pyright-langserver',
+        summary: 'Install Pyright language server via npm or pipx.',
+        commands: ['npm install -g pyright', 'pip install pyright'],
+      },
+    },
     dap: {
       id: 'debugpy',
       command: 'python',
       args: ['-m', 'debugpy.adapter'],
       fileTypes: ['python'],
       configuration: { type: 'python', request: 'launch' },
+      installGuidance: {
+        binary: 'python',
+        summary: 'Install debugpy in your Python environment.',
+        commands: ['python -m pip install debugpy'],
+      },
+      launchPresets: [
+        {
+          id: 'python-current-file',
+          name: 'Python: Debug current file',
+          adapterId: 'debugpy',
+          command: 'python',
+          args: ['-m', 'debugpy.adapter'],
+          request: 'launch',
+          launchConfig: { program: '${file}', console: 'integratedTerminal', justMyCode: true },
+        },
+        {
+          id: 'python-pytest',
+          name: 'Python: Debug pytest',
+          adapterId: 'debugpy',
+          command: 'python',
+          args: ['-m', 'debugpy.adapter'],
+          request: 'launch',
+          launchConfig: { module: 'pytest', args: ['-v'], justMyCode: true },
+        },
+      ],
     },
     tasks: [
       { id: 'test', label: 'Test', kind: 'test', command: 'pytest', args: [], requiresApproval: false },
@@ -49,13 +113,39 @@ export const LANGUAGE_CONTRIBUTIONS: LanguageContribution[] = [
     monacoLanguage: 'rust',
     textMateScope: 'source.rust',
     treeSitterGrammar: 'rust',
-    lsp: { command: 'rust-analyzer', args: [], fileTypes: ['rust'] },
+    parsingStrategy: ['monarch', 'lsp'],
+    lsp: {
+      command: 'rust-analyzer',
+      args: [],
+      fileTypes: ['rust'],
+      installGuidance: {
+        binary: 'rust-analyzer',
+        summary: 'Install rust-analyzer via rustup.',
+        commands: ['rustup component add rust-analyzer'],
+      },
+    },
     dap: {
       id: 'lldb-dap',
       command: 'lldb-dap',
       args: [],
       fileTypes: ['rust'],
       configuration: { type: 'lldb', request: 'launch' },
+      installGuidance: {
+        binary: 'lldb-dap',
+        summary: 'Install LLVM/LLDB with lldb-dap on PATH.',
+        commands: ['winget install LLVM.LLVM', 'brew install llvm'],
+      },
+      launchPresets: [
+        {
+          id: 'rust-cargo-binary',
+          name: 'Rust: Debug target binary',
+          adapterId: 'lldb-dap',
+          command: 'lldb-dap',
+          args: [],
+          request: 'launch',
+          launchConfig: { program: './target/debug/app', args: [] },
+        },
+      ],
     },
     tasks: [
       { id: 'check', label: 'Check', kind: 'build', command: 'cargo', args: ['check'], requiresApproval: false },
@@ -69,13 +159,48 @@ export const LANGUAGE_CONTRIBUTIONS: LanguageContribution[] = [
     monacoLanguage: 'go',
     textMateScope: 'source.go',
     treeSitterGrammar: 'go',
-    lsp: { command: 'gopls', args: [], fileTypes: ['go'] },
+    parsingStrategy: ['monarch', 'lsp'],
+    lsp: {
+      command: 'gopls',
+      args: [],
+      fileTypes: ['go'],
+      installGuidance: {
+        binary: 'gopls',
+        summary: 'Install gopls via go install.',
+        commands: ['go install golang.org/x/tools/gopls@latest'],
+      },
+    },
     dap: {
       id: 'delve-dap',
       command: 'dlv',
       args: ['dap'],
       fileTypes: ['go'],
       configuration: { type: 'go', request: 'launch', mode: 'debug' },
+      installGuidance: {
+        binary: 'dlv',
+        summary: 'Install Delve (dlv) via go install.',
+        commands: ['go install github.com/go-delve/delve/cmd/dlv@latest'],
+      },
+      launchPresets: [
+        {
+          id: 'go-debug-package',
+          name: 'Go: Debug package',
+          adapterId: 'delve-dap',
+          command: 'dlv',
+          args: ['dap'],
+          request: 'launch',
+          launchConfig: { mode: 'debug', program: '.' },
+        },
+        {
+          id: 'go-debug-test',
+          name: 'Go: Debug tests',
+          adapterId: 'delve-dap',
+          command: 'dlv',
+          args: ['dap'],
+          request: 'launch',
+          launchConfig: { mode: 'test', program: '.' },
+        },
+      ],
     },
     tasks: [
       { id: 'test', label: 'Test', kind: 'test', command: 'go', args: ['test', './...'], requiresApproval: false },
@@ -88,28 +213,45 @@ export const LANGUAGE_CONTRIBUTIONS: LanguageContribution[] = [
     monacoLanguage: 'cpp',
     textMateScope: 'source.c',
     treeSitterGrammar: 'c',
-    lsp: { command: 'clangd', args: [], fileTypes: ['c', 'cpp'] },
+    parsingStrategy: ['monarch', 'lsp'],
+    lsp: {
+      command: 'clangd',
+      args: [],
+      fileTypes: ['c', 'cpp'],
+      installGuidance: {
+        binary: 'clangd',
+        summary: 'Install clangd via LLVM or your OS package manager.',
+        commands: ['winget install LLVM.LLVM', 'brew install llvm'],
+      },
+    },
     tasks: [
       { id: 'build', label: 'Build', kind: 'build', command: 'cmake', args: ['--build', 'build'], requiresApproval: false },
     ],
   },
   {
     id: 'terraform',
-    name: 'Terraform / HCL',
-    fileNames: ['*.tf', '*.tfvars'],
-    extensions: ['.tf', '.tfvars', '.hcl'],
+    name: 'Terraform / OpenTofu (HCL)',
+    fileNames: ['*.tf', '*.tfvars', '*.tofu'],
+    extensions: ['.tf', '.tfvars', '.hcl', '.tofu'],
     monacoLanguage: 'hcl',
     textMateScope: 'source.hcl',
     treeSitterGrammar: 'hcl',
+    parsingStrategy: ['monarch', 'lsp', 'regex-extractor'],
     lsp: {
       command: 'terraform-ls',
       args: ['serve'],
       fileTypes: ['terraform', 'terraform-vars', 'hcl'],
       initializationOptions: { experimentalFeaturesEnabled: { validateOnSave: true } },
+      installGuidance: {
+        binary: 'terraform-ls',
+        summary: 'Install HashiCorp terraform-ls and ensure it is on PATH.',
+        commands: ['winget install Hashicorp.TerraformLS', 'brew install hashicorp/tap/terraform-ls'],
+        docsUrl: 'https://github.com/hashicorp/terraform-ls',
+      },
     },
     schemas: [
       { id: 'terraform', match: { extensions: ['.tf', '.tfvars'] }, schema: 'terraform', priority: 100 },
-      { id: 'opentofu', match: { extensions: ['.tf', '.tfvars'], projectFiles: ['tofu.tfstate', 'OpenTofu'] }, schema: 'opentofu', priority: 90 },
+      { id: 'opentofu', match: { extensions: ['.tf', '.tfvars', '.tofu'], projectFiles: ['tofu.tfstate', 'OpenTofu'] }, schema: 'opentofu', priority: 90 },
     ],
     tasks: [
       { id: 'fmt', label: 'Format', kind: 'lint', command: 'terraform', args: ['fmt', '-recursive'], requiresApproval: false },
@@ -120,16 +262,22 @@ export const LANGUAGE_CONTRIBUTIONS: LanguageContribution[] = [
   },
   {
     id: 'yaml',
-    name: 'YAML',
+    name: 'YAML (Kubernetes / Helm / Compose / CI)',
     extensions: ['.yaml', '.yml'],
     monacoLanguage: 'yaml',
     textMateScope: 'source.yaml',
     treeSitterGrammar: 'yaml',
+    parsingStrategy: ['monarch', 'yaml-ast', 'lsp'],
     lsp: {
       command: 'yaml-language-server',
       args: ['--stdio'],
       fileTypes: ['yaml'],
       initializationOptions: { schemas: YAML_SCHEMA_RULES },
+      installGuidance: {
+        binary: 'yaml-language-server',
+        summary: 'Install yaml-language-server globally via npm.',
+        commands: ['npm install -g yaml-language-server'],
+      },
     },
     schemas: YAML_SCHEMA_RULES,
     formatter: { id: 'prettier-yaml', command: 'prettier', args: ['--write'] },
@@ -138,15 +286,21 @@ export const LANGUAGE_CONTRIBUTIONS: LanguageContribution[] = [
   {
     id: 'dockerfile',
     name: 'Dockerfile',
-    fileNames: ['Dockerfile', 'Dockerfile.*', '*.Dockerfile'],
+    fileNames: ['Dockerfile', 'Dockerfile.*', '*.Dockerfile', 'Containerfile'],
     extensions: ['.dockerfile'],
     monacoLanguage: 'dockerfile',
     textMateScope: 'source.dockerfile',
     treeSitterGrammar: 'dockerfile',
+    parsingStrategy: ['monarch', 'lsp'],
     lsp: {
       command: 'docker-langserver',
       args: ['--stdio'],
       fileTypes: ['dockerfile'],
+      installGuidance: {
+        binary: 'docker-langserver',
+        summary: 'Install dockerfile-language-server-nodejs globally via npm.',
+        commands: ['npm install -g dockerfile-language-server-nodejs'],
+      },
     },
     tasks: [
       { id: 'build', label: 'Docker build', kind: 'build', command: 'docker', args: ['build', '-t', 'lord-service', '.'], requiresApproval: true },
@@ -160,7 +314,17 @@ export const LANGUAGE_CONTRIBUTIONS: LanguageContribution[] = [
     monacoLanguage: 'shell',
     textMateScope: 'source.shell',
     treeSitterGrammar: 'bash',
-    lsp: { command: 'bash-language-server', args: ['start'], fileTypes: ['shellscript', 'bash'] },
+    parsingStrategy: ['monarch', 'lsp'],
+    lsp: {
+      command: 'bash-language-server',
+      args: ['start'],
+      fileTypes: ['shellscript', 'bash'],
+      installGuidance: {
+        binary: 'bash-language-server',
+        summary: 'Install bash-language-server (and optionally shellcheck) globally.',
+        commands: ['npm install -g bash-language-server'],
+      },
+    },
     tasks: [
       { id: 'lint', label: 'ShellCheck', kind: 'lint', command: 'shellcheck', args: [], requiresApproval: false },
     ],
@@ -173,10 +337,16 @@ export const LANGUAGE_CONTRIBUTIONS: LanguageContribution[] = [
     monacoLanguage: 'powershell',
     textMateScope: 'source.powershell',
     treeSitterGrammar: 'powershell',
+    parsingStrategy: ['monarch', 'lsp'],
     lsp: {
       command: 'pwsh',
       args: ['-NoProfile', '-Command', 'Import-Module PowerShellEditorServices; Start-EditorServices -Stdio -LogLevel Normal'],
       fileTypes: ['powershell'],
+      installGuidance: {
+        binary: 'pwsh',
+        summary: 'Install PowerShell 7+ and the PowerShellEditorServices module.',
+        commands: ['winget install Microsoft.PowerShell', 'Install-Module PowerShellEditorServices -Scope CurrentUser'],
+      },
     },
     tasks: [
       { id: 'lint', label: 'PSScriptAnalyzer', kind: 'lint', command: 'pwsh', args: ['-Command', 'Invoke-ScriptAnalyzer'], requiresApproval: false },
@@ -190,11 +360,17 @@ export const LANGUAGE_CONTRIBUTIONS: LanguageContribution[] = [
     monacoLanguage: 'rego',
     textMateScope: 'source.rego',
     treeSitterGrammar: 'rego',
+    parsingStrategy: ['monarch', 'lsp'],
     lsp: {
       command: 'regal',
       args: ['language-server'],
       fileTypes: ['rego'],
       initializationOptions: { enable: ['lint', 'format', 'completion', 'hover', 'definition'] },
+      installGuidance: {
+        binary: 'regal',
+        summary: 'Install Regal for Rego LSP, linting, and formatting.',
+        commands: ['go install github.com/styrainc/regal@latest', 'brew install styrainc/packages/regal'],
+      },
     },
     formatter: { id: 'regal-format', command: 'regal', args: ['fmt'] },
     codeActions: ['rego.lint', 'rego.format'],
@@ -210,11 +386,17 @@ export const LANGUAGE_CONTRIBUTIONS: LanguageContribution[] = [
     monacoLanguage: 'sql',
     textMateScope: 'source.sql',
     treeSitterGrammar: 'sql',
+    parsingStrategy: ['monarch', 'lsp', 'regex-extractor'],
     lsp: {
       command: 'sqls',
       args: [],
       fileTypes: ['sql'],
       initializationOptions: { dialect: 'generic' },
+      installGuidance: {
+        binary: 'sqls',
+        summary: 'Install sqls via go install.',
+        commands: ['go install github.com/sqls-server/sqls@latest'],
+      },
     },
     notes: 'Dialect-aware completion requires an optional SQLs configuration or database connection; connections are permissioned and not enabled by default.',
   },
@@ -226,10 +408,16 @@ export const LANGUAGE_CONTRIBUTIONS: LanguageContribution[] = [
     monacoLanguage: 'promql',
     textMateScope: 'source.promql',
     treeSitterGrammar: 'promql',
+    parsingStrategy: ['monarch', 'lsp', 'regex-extractor'],
     lsp: {
       command: 'promql-langserver',
       args: [],
       fileTypes: ['promql'],
+      installGuidance: {
+        binary: 'promql-langserver',
+        summary: 'Install promql-langserver via go install.',
+        commands: ['go install github.com/prometheus-community/promql-langserver@latest'],
+      },
     },
     notes: 'Parser/highlighting and completion are the first supported layer; verify promql-langserver maintenance for each release.',
   },
@@ -241,7 +429,8 @@ export const LANGUAGE_CONTRIBUTIONS: LanguageContribution[] = [
     monacoLanguage: 'logql',
     textMateScope: 'source.logql',
     treeSitterGrammar: 'logql',
-    notes: 'No mature LogQL LSP is assumed. LORD uses grammar/highlighting plus optional Loki-aware validation when a configured endpoint is explicitly enabled.',
+    parsingStrategy: ['monarch', 'regex-extractor'],
+    notes: 'No mature LogQL LSP is assumed. LORD uses Monarch grammar/highlighting plus regex-extractor graph links and optional Loki-aware validation.',
   },
   {
     id: 'json',
@@ -319,4 +508,27 @@ export function resolveYamlSchema(filePath: string, content = '', projectFiles: 
     }
   }
   return undefined;
+}
+
+export function listDapLaunchPresets(): Array<DapLaunchPreset & { languageId: string; languageName: string }> {
+  const presets: Array<DapLaunchPreset & { languageId: string; languageName: string }> = [];
+  for (const lang of LANGUAGE_CONTRIBUTIONS) {
+    for (const preset of lang.dap?.launchPresets ?? []) {
+      const guidance = preset.installGuidance ?? lang.dap?.installGuidance;
+      presets.push({
+        ...preset,
+        ...(guidance ? { installGuidance: guidance } : {}),
+        languageId: lang.id,
+        languageName: lang.name,
+      });
+    }
+  }
+  return presets;
+}
+
+export function getLspInstallGuidance(languageOrFile: string): ToolInstallGuidance | undefined {
+  const direct = languageContribution(languageOrFile);
+  if (direct?.lsp?.installGuidance) return direct.lsp.installGuidance;
+  const byFile = detectLanguageContribution(languageOrFile);
+  return byFile?.lsp?.installGuidance;
 }

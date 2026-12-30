@@ -5,6 +5,7 @@
 export * from './types.js';
 export * from './schema.js';
 export * from './catalog.js';
+export * from './policy.js';
 export * from './runner.js';
 export * from './store.js';
 export * from './service.js';

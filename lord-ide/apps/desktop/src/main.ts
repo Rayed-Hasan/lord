@@ -5,7 +5,7 @@
 import { app, BrowserWindow, ipcMain, shell, Menu, dialog } from 'electron';
 import { createServer, type Server } from 'http';
 import { spawn } from 'child_process';
-import { existsSync } from 'fs';
+import { existsSync, readFileSync, writeFileSync } from 'fs';
 import { join, resolve } from 'path';
 import { autoUpdater } from 'electron-updater';
 import {
@@ -37,6 +37,9 @@ let runtime: AgentRuntime | null = null;
 let embeddedServer: Server | null = null;
 let activeWorkspaceRoot: string = process.cwd();
 let rendererServiceUrl: string | null = isDev ? 'http://127.0.0.1:3000' : null;
+const appLaunchAt = Date.now();
+let readyToShowMs: number | null = null;
+let rendererCrashes = 0;
 
 async function startEmbeddedRendererServer(rendererDir: string): Promise<string> {
   const nextModulePath = require.resolve('next', { paths: [rendererDir, process.cwd()] });
@@ -109,8 +112,16 @@ function createWindow(): void {
   }
 
   mainWindow.once('ready-to-show', () => {
+    readyToShowMs = Date.now() - appLaunchAt;
     mainWindow?.show();
     mainWindow?.focus();
+  });
+
+  mainWindow.webContents.on('render-process-gone', (_event, details) => {
+    rendererCrashes += 1;
+    if (details.reason !== 'clean-exit' && mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.reload();
+    }
   });
 
   mainWindow.on('closed', () => {
@@ -354,6 +365,30 @@ ipcMain.handle(
     );
   },
 );
+
+ipcMain.handle('lord:telemetry:get', () => ({
+  platform: process.platform,
+  arch: process.arch,
+  readyToShowMs,
+  rendererCrashes,
+  uptimeMs: Date.now() - appLaunchAt,
+}));
+
+ipcMain.handle('lord:session:save', (_e, payload: unknown) => {
+  const file = join(app.getPath('userData'), 'lord-session.json');
+  writeFileSync(file, JSON.stringify(payload ?? {}, null, 2), 'utf8');
+  return { ok: true };
+});
+
+ipcMain.handle('lord:session:load', () => {
+  const file = join(app.getPath('userData'), 'lord-session.json');
+  if (!existsSync(file)) return null;
+  try {
+    return JSON.parse(readFileSync(file, 'utf8'));
+  } catch {
+    return null;
+  }
+});
 
 // ─── Public APIs IPC ──────────────────────────────────────────────────────────
 

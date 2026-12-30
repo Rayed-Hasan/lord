@@ -141,6 +141,21 @@ export function LifecyclePanel({ workspaceRoot }: { workspaceRoot?: string }) {
   const [mutationTool, setMutationTool] = useState('terraform.apply');
   const [mutationInput, setMutationInput] = useState('{}');
   const [approverName, setApproverName] = useState('');
+  const [recommendations, setRecommendations] = useState<Array<{
+    id: string;
+    stage: 'check' | 'proof';
+    toolId: string;
+    kind: string;
+    title: string;
+    input: Record<string, unknown>;
+    reason: string;
+    confidence: string;
+    suggested: boolean;
+    supportingFiles: string[];
+    supportingNodes: string[];
+    evidence: Array<{ file: string; line?: number; snippet?: string }>;
+  }>>([]);
+  const [expandedWhy, setExpandedWhy] = useState<string | null>(null);
   const [openSections, setOpenSections] = useState<Record<string, boolean>>({
     change: true,
     checks: true,
@@ -223,6 +238,13 @@ export function LifecyclePanel({ workspaceRoot }: { workspaceRoot?: string }) {
     }
   };
 
+  const loadRecommendations = async () => {
+    if (!run) return;
+    const data = await postAction({ action: 'recommend', runId: run.id });
+    const analysis = (data as { analysis?: { recommendations?: typeof recommendations } }).analysis;
+    if (analysis?.recommendations) setRecommendations(analysis.recommendations);
+  };
+
   const runCheck = async () => {
     if (!run || !checkTool) return;
     let input: Record<string, unknown> = {};
@@ -256,6 +278,7 @@ export function LifecyclePanel({ workspaceRoot }: { workspaceRoot?: string }) {
   };
 
   const decide = async (approvalId: string, decision: 'approved' | 'denied') => {
+    await postAction({ action: 'beginHumanSession' });
     await postAction({
       action: 'decideApproval',
       runId: run?.id,
@@ -423,6 +446,68 @@ export function LifecyclePanel({ workspaceRoot }: { workspaceRoot?: string }) {
               </div>
             ))}
             <div className="flex flex-col gap-1 pt-1">
+              <button
+                disabled={busy}
+                onClick={() => void loadRecommendations()}
+                className="py-1 rounded border border-border bg-surface hover:bg-surface-hover text-ui-xs text-foreground disabled:opacity-40"
+              >
+                Recommend checks from DevOps graph
+              </button>
+              {recommendations.map((rec) => (
+                <div key={rec.id} className="rounded border border-border p-1.5 flex flex-col gap-1 text-ui-xs">
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="font-medium text-foreground truncate">{rec.title}</span>
+                    <span
+                      className={`px-1 rounded text-[10px] ${
+                        rec.suggested ? 'bg-warning/20 text-warning' : 'bg-success/20 text-success'
+                      }`}
+                    >
+                      {rec.suggested ? 'suggestion' : rec.confidence}
+                    </span>
+                  </div>
+                  <div className="text-foreground-subtle">{rec.reason}</div>
+                  <div className="flex items-center gap-2">
+                    {rec.stage === 'check' && (
+                      <button
+                        disabled={busy}
+                        onClick={() =>
+                          void postAction({
+                            action: 'runCheck',
+                            runId: run.id,
+                            name: rec.title,
+                            kind: rec.kind,
+                            toolId: rec.toolId,
+                            input: rec.input,
+                          })
+                        }
+                        className="text-brand hover:underline"
+                      >
+                        Run
+                      </button>
+                    )}
+                    <button
+                      onClick={() => setExpandedWhy(expandedWhy === rec.id ? null : rec.id)}
+                      className="text-foreground-subtle hover:text-foreground underline"
+                    >
+                      {expandedWhy === rec.id ? 'Hide evidence' : 'Why?'}
+                    </button>
+                  </div>
+                  {expandedWhy === rec.id && (
+                    <div className="bg-background rounded p-1 text-[10px] text-foreground-subtlest flex flex-col gap-0.5">
+                      <div>Files: {rec.supportingFiles.join(', ') || 'none'}</div>
+                      {rec.supportingNodes.length > 0 && (
+                        <div>Symbols/Nodes: {rec.supportingNodes.join(', ')}</div>
+                      )}
+                      {rec.evidence.map((ev, idx) => (
+                        <div key={idx} className="font-mono truncate">
+                          {ev.file}
+                          {ev.line ? `:${ev.line}` : ''} {ev.snippet ? `— ${ev.snippet}` : ''}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              ))}
               <select
                 value={checkTool}
                 onChange={(e) => setCheckTool(e.target.value)}

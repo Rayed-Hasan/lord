@@ -19,8 +19,26 @@ interface DapSession {
   state: string;
 }
 
+interface DapPreset {
+  id: string;
+  name: string;
+  adapterId: string;
+  command: string;
+  args: string[];
+  request: 'launch' | 'attach';
+  launchConfig: Record<string, unknown>;
+  source?: string;
+  installGuidance?: {
+    binary: string;
+    summary: string;
+    commands: string[];
+  };
+}
+
 export function DebugPanel({ workspaceRoot }: { workspaceRoot?: string }) {
   const [sessions, setSessions] = useState<DapSession[]>([]);
+  const [presets, setPresets] = useState<DapPreset[]>([]);
+  const [selectedPresetId, setSelectedPresetId] = useState<string>('');
   const [activeId, setActiveId] = useState<string | null>(null);
   const [state, setState] = useState('idle');
   const [events, setEvents] = useState<DapEvent[]>([]);
@@ -53,9 +71,37 @@ export function DebugPanel({ workspaceRoot }: { workspaceRoot?: string }) {
     if (data.ok) setSessions((data.sessions as DapSession[]) ?? []);
   }, [post]);
 
+  const refreshPresets = useCallback(async () => {
+    const data = await post({
+      action: 'presets',
+      ...(workspaceRoot ? { cwd: workspaceRoot } : {}),
+    });
+    if (data.ok) {
+      const list = (data.presets as DapPreset[]) ?? [];
+      setPresets(list);
+      if (list.length > 0 && !selectedPresetId) {
+        const first = list[0]!;
+        setSelectedPresetId(first.id);
+        setCommand(first.command);
+        setArgsText(JSON.stringify(first.args));
+        setLaunchText(JSON.stringify(first.launchConfig, null, 2));
+      }
+    }
+  }, [post, workspaceRoot, selectedPresetId]);
+
   useEffect(() => {
     void refreshSessions();
-  }, [refreshSessions]);
+    void refreshPresets();
+  }, [refreshSessions, refreshPresets]);
+
+  const applyPreset = (id: string) => {
+    setSelectedPresetId(id);
+    const preset = presets.find((p) => p.id === id);
+    if (!preset) return;
+    setCommand(preset.command);
+    setArgsText(JSON.stringify(preset.args));
+    setLaunchText(JSON.stringify(preset.launchConfig, null, 2));
+  };
 
   useEffect(() => {
     if (pollRef.current) clearInterval(pollRef.current);
@@ -160,6 +206,20 @@ export function DebugPanel({ workspaceRoot }: { workspaceRoot?: string }) {
       )}
 
       <div className="flex flex-col gap-1">
+        {presets.length > 0 && (
+          <select
+            value={selectedPresetId}
+            onChange={(e) => applyPreset(e.target.value)}
+            className="w-full bg-input border border-input-border rounded px-2 py-1 text-ui-xs text-foreground outline-none focus:border-input-border-focused"
+            aria-label="Launch configuration"
+          >
+            {presets.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
+              </option>
+            ))}
+          </select>
+        )}
         <input
           value={command}
           onChange={(e) => setCommand(e.target.value)}

@@ -15,7 +15,7 @@ import { generateId, errorMessage } from '@lord/core';
 import { SkillsRegistry } from '@lord/extensions';
 import { MCPHubManager, MCPConnectionPool } from '@lord/mcp-hub';
 import { PublicAPIRegistry } from '@lord/public-apis';
-import { LifecycleService, toolContract } from '@lord/lifecycle';
+import { LifecycleService } from '@lord/lifecycle';
 import { createProvider, type LLMProvider, type StreamChunk } from './providers/index.js';
 import {
   WorkspaceTools,
@@ -324,8 +324,9 @@ export class AgentRuntime {
             goal: String(args['goal'] ?? ''),
             title: str('title'),
             actor: 'agent',
+            runType: args['runType'] as never,
           });
-          return JSON.stringify({ id: run.id, status: run.status });
+          return JSON.stringify({ id: run.id, status: run.status, runType: run.runType });
         }
         case 'capture_change': {
           const run = await svc.captureChange(String(args['runId'] ?? ''), {
@@ -334,23 +335,28 @@ export class AgentRuntime {
           });
           return JSON.stringify({ id: run.id, status: run.status });
         }
+        case 'recommend': {
+          const files = Array.isArray(args['files']) ? (args['files'] as string[]) : undefined;
+          const analysis = await svc.recommendChecks(String(args['runId'] ?? ''), files);
+          return JSON.stringify(analysis);
+        }
         case 'run_check': {
           const check = await svc.runCheck(String(args['runId'] ?? ''), {
             name: str('name'),
             kind: args['kind'] as never,
             toolId: String(args['toolId'] ?? ''),
             input: rec('input'),
+            actor: 'agent',
+            unattended: true,
           });
           return JSON.stringify({ id: check.id, status: check.status, resultStatus: check.resultStatus });
         }
         case 'call': {
           const toolId = String(args['toolId'] ?? '');
-          const contract = toolContract(toolId);
-          if (!contract) return `Unknown lifecycle tool: ${toolId}`;
-          if (contract.risk === 'remote-mutate') {
-            return `Tool ${toolId} is remote-mutate and cannot run directly. Use op=request_approval, then a human approves it before op=execute_approved.`;
-          }
-          const result = await svc.executeToolDirect(toolId, rec('input') ?? {});
+          const result = await svc.executeToolDirect(toolId, rec('input') ?? {}, {
+            actor: 'agent',
+            unattended: true,
+          });
           return JSON.stringify(result.output);
         }
         case 'request_approval': {

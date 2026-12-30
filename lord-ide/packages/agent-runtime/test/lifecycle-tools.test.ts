@@ -65,7 +65,14 @@ describe('lifecycle_tool agent surface', () => {
       { op: 'call', toolId: 'terraform.apply', input: { cwd: '.' } },
       tools,
     );
-    expect(blocked).toContain('request_approval');
+    expect(blocked).toMatch(/remote-mutate/i);
+    expect(blocked).toMatch(/approval/i);
+
+    const checkBlocked = await invoker.executeLifecycleTool(
+      { op: 'run_check', runId: 'run-x', toolId: 'terraform.apply', input: { cwd: '.' } },
+      tools,
+    );
+    expect(checkBlocked).toMatch(/failed/i);
   });
 
   it('enforces approval before executing remote mutations', async () => {

@@ -17,11 +17,13 @@ const SQL_TABLE_PATTERN = /\b(?:from|join|into|update)\s+([A-Za-z_][A-Za-z0-9_.]
 const PROMQL_METRIC_PATTERN = /\b([a-zA-Z_:][a-zA-Z0-9_:]*)\s*[{(]/g;
 const LOGQL_STREAM_PATTERN = /\{\s*([^}]+)\}/g;
 
-interface FileRecord {
+export interface FileRecord {
   rel: string;
   abs: string;
   language: string;
   content: string;
+  mtimeMs?: number;
+  size?: number;
 }
 
 function nodeId(kind: GraphNode['kind'], key: string): string {
@@ -346,36 +348,6 @@ function extractQueries(nodes: Map<string, GraphNode>, edges: Map<string, GraphE
   }
 }
 
-function extractFileReferences(nodes: Map<string, GraphNode>, edges: Map<string, GraphEdge>, files: FileRecord[]): void {
-  const byName = new Map<string, FileRecord[]>();
-  for (const file of files) {
-    const base = file.rel.split('/').pop() ?? file.rel;
-    const list = byName.get(base) ?? [];
-    list.push(file);
-    byName.set(base, list);
-  }
-  for (const file of files) {
-    const fileNode = nodeId('file', file.rel);
-    upsertNode(nodes, { id: fileNode, kind: 'file', label: file.rel, file: file.rel });
-    for (const [base, targets] of byName) {
-      if (targets.length !== 1 || targets[0]!.rel === file.rel) continue;
-      let index = file.content.indexOf(base);
-      while (index !== -1) {
-        addEdge(edges, {
-          id: edgeId(fileNode, nodeId('file', targets[0]!.rel), 'file-reference'),
-          from: fileNode,
-          to: nodeId('file', targets[0]!.rel),
-          kind: 'file-reference',
-          confidence: 'strong',
-          evidence: [location(file.rel, file.content, index)],
-          label: `references ${base}`,
-        });
-        index = file.content.indexOf(base, index + base.length);
-      }
-    }
-  }
-}
-
 const SYMBOL_PATTERNS: Array<{ language: string; pattern: RegExp; group?: number }> = [
   { language: 'typescript', pattern: /(?:export\s+)?(?:async\s+)?function\s+([A-Za-z_$][A-Za-z0-9_$]*)|(?:export\s+)?(?:const|let|var)\s+([A-Za-z_$][A-Za-z0-9_$]*)\s*=\s*(?:async\s*)?\(|class\s+([A-Za-z_$][A-Za-z0-9_$]*)/g },
   { language: 'javascript', pattern: /(?:export\s+)?(?:async\s+)?function\s+([A-Za-z_$][A-Za-z0-9_$]*)|class\s+([A-Za-z_$][A-Za-z0-9_$]*)/g },
@@ -398,6 +370,303 @@ function extractSymbols(file: FileRecord): Array<{ name: string; index: number }
   return symbols;
 }
 
+export function extractSingleFileArtifacts(file: FileRecord): {
+  nodes: GraphNode[];
+  edges: GraphEdge[];
+} {
+  const nodes = new Map<string, GraphNode>();
+  const edges = new Map<string, GraphEdge>();
+
+  const fileNode = nodeId('file', file.rel);
+  upsertNode(nodes, { id: fileNode, kind: 'file', label: file.rel, file: file.rel });
+  addSymbolReferenceEdges(nodes, edges, file, extractSymbols(file));
+
+  extractEnvReads(nodes, edges, [file]);
+  extractCompose(nodes, edges, [file]);
+  extractHelmValues(nodes, edges, [file]);
+  extractTerraform(nodes, edges, [file]);
+  extractKubernetes(nodes, edges, [file]);
+  extractPrometheusAndRules(nodes, edges, [file]);
+  extractDashboardQueries(nodes, edges, [file]);
+  extractDockerfile(nodes, edges, [file]);
+  extractQueries(nodes, edges, [file]);
+
+  return {
+    nodes: [...nodes.values()],
+    edges: [...edges.values()],
+  };
+}
+
+function extractHelmValues(nodes: Map<string, GraphNode>, edges: Map<string, GraphEdge>, files: FileRecord[]): void {
+  for (const file of files) {
+    if (file.language !== 'yaml') continue;
+    if (!/(^|\/)values(\.[a-z0-9_-]+)?\.ya?ml$/i.test(file.rel)) continue;
+    let parsed: unknown;
+    try {
+      parsed = parseYaml(file.content);
+    } catch {
+      continue;
+    }
+    if (!parsed || typeof parsed !== 'object') continue;
+    const fileNode = nodeId('file', file.rel);
+    upsertNode(nodes, { id: fileNode, kind: 'file', label: file.rel, file: file.rel });
+
+    const obj = parsed as Record<string, unknown>;
+    const envObj = (obj['env'] ?? obj['environment']) as Record<string, unknown> | undefined;
+    if (envObj && typeof envObj === 'object' && !Array.isArray(envObj)) {
+      for (const [k, v] of Object.entries(envObj)) {
+        if (!/^[A-Z][A-Z0-9_]*$/.test(k)) continue;
+        const envNode = nodeId('environment-variable', k);
+        upsertNode(nodes, { id: envNode, kind: 'environment-variable', label: k });
+        addEdge(edges, {
+          id: edgeId(fileNode, envNode, 'env-write'),
+          from: fileNode,
+          to: envNode,
+          kind: 'env-write',
+          confidence: 'explicit',
+          evidence: [location(file.rel, file.content, Math.max(0, file.content.indexOf(k)))],
+          label: `sets ${k}=${String(v)}`,
+        });
+      }
+    }
+
+    const image = obj['image'] as { repository?: string; tag?: string } | undefined;
+    if (image?.repository) {
+      const imgLabel = image.tag ? `${image.repository}:${image.tag}` : image.repository;
+      const imgNode = nodeId('container-image', imgLabel);
+      upsertNode(nodes, { id: imgNode, kind: 'container-image', label: imgLabel, file: file.rel });
+      addEdge(edges, {
+        id: edgeId(fileNode, imgNode, 'config-value'),
+        from: fileNode,
+        to: imgNode,
+        kind: 'config-value',
+        confidence: 'explicit',
+        evidence: [location(file.rel, file.content, Math.max(0, file.content.indexOf(image.repository)))],
+        label: `configures image ${imgLabel}`,
+      });
+    }
+  }
+}
+
+function extractPrometheusAndRules(nodes: Map<string, GraphNode>, edges: Map<string, GraphEdge>, files: FileRecord[]): void {
+  for (const file of files) {
+    if (file.language !== 'yaml') continue;
+    const isProm =
+      /prometheus|alert|rule/i.test(file.rel) ||
+      file.content.includes('scrape_configs:') ||
+      file.content.includes('groups:');
+    if (!isProm) continue;
+    let parsed: unknown;
+    try {
+      parsed = parseYaml(file.content);
+    } catch {
+      continue;
+    }
+    if (!parsed || typeof parsed !== 'object') continue;
+    const fileNode = nodeId('file', file.rel);
+    upsertNode(nodes, { id: fileNode, kind: 'file', label: file.rel, file: file.rel });
+
+    const obj = parsed as {
+      scrape_configs?: Array<{ job_name?: string; metrics_path?: string }>;
+      groups?: Array<{ name?: string; rules?: Array<{ alert?: string; record?: string; expr?: string }> }>;
+    };
+
+    for (const job of obj.scrape_configs ?? []) {
+      if (!job?.job_name) continue;
+      const qNode = nodeId('query', `scrape:${job.job_name}`);
+      upsertNode(nodes, {
+        id: qNode,
+        kind: 'query',
+        label: `scrape:${job.job_name}`,
+        file: file.rel,
+        metadata: { jobName: job.job_name, metricsPath: job.metrics_path ?? '/metrics' },
+      });
+      addEdge(edges, {
+        id: edgeId(fileNode, qNode, 'runtime-signal'),
+        from: fileNode,
+        to: qNode,
+        kind: 'runtime-signal',
+        confidence: 'explicit',
+        evidence: [location(file.rel, file.content, Math.max(0, file.content.indexOf(job.job_name)))],
+        label: `scrapes ${job.job_name}`,
+      });
+    }
+
+    for (const group of obj.groups ?? []) {
+      for (const rule of group?.rules ?? []) {
+        if (!rule?.expr) continue;
+        const ruleName = rule.alert ?? rule.record ?? rule.expr.slice(0, 40);
+        const qNode = nodeId('query', `${file.rel}:${ruleName}`);
+        upsertNode(nodes, {
+          id: qNode,
+          kind: 'query',
+          label: ruleName,
+          file: file.rel,
+          metadata: { expr: rule.expr, language: 'promql' },
+        });
+        addEdge(edges, {
+          id: edgeId(fileNode, qNode, 'runtime-signal'),
+          from: fileNode,
+          to: qNode,
+          kind: 'runtime-signal',
+          confidence: 'explicit',
+          evidence: [location(file.rel, file.content, Math.max(0, file.content.indexOf(rule.expr)))],
+          label: rule.alert ? `alerts on ${ruleName}` : `records ${ruleName}`,
+        });
+      }
+    }
+  }
+}
+
+function extractDashboardQueries(nodes: Map<string, GraphNode>, edges: Map<string, GraphEdge>, files: FileRecord[]): void {
+  for (const file of files) {
+    if (file.language !== 'json') continue;
+    if (!/dashboard/i.test(file.rel) && !file.content.includes('"expr"')) continue;
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(file.content);
+    } catch {
+      continue;
+    }
+    const exprs: string[] = [];
+    const collect = (v: unknown) => {
+      if (!v || typeof v !== 'object') return;
+      if (Array.isArray(v)) {
+        v.forEach(collect);
+        return;
+      }
+      const rec = v as Record<string, unknown>;
+      if (typeof rec['expr'] === 'string' && rec['expr'].trim()) {
+        exprs.push(rec['expr'].trim());
+      }
+      for (const child of Object.values(rec)) collect(child);
+    };
+    collect(parsed);
+    if (exprs.length === 0) continue;
+    const fileNode = nodeId('file', file.rel);
+    upsertNode(nodes, { id: fileNode, kind: 'file', label: file.rel, file: file.rel });
+    for (const expr of exprs.slice(0, 50)) {
+      const qNode = nodeId('query', `${file.rel}:${expr.slice(0, 48)}`);
+      upsertNode(nodes, { id: qNode, kind: 'query', label: expr.slice(0, 60), file: file.rel, metadata: { expr } });
+      addEdge(edges, {
+        id: edgeId(fileNode, qNode, 'runtime-signal'),
+        from: fileNode,
+        to: qNode,
+        kind: 'runtime-signal',
+        confidence: 'explicit',
+        evidence: [location(file.rel, file.content, Math.max(0, file.content.indexOf(expr)))],
+        label: 'dashboard query',
+      });
+    }
+  }
+}
+
+function extractDockerfile(nodes: Map<string, GraphNode>, edges: Map<string, GraphEdge>, files: FileRecord[]): void {
+  for (const file of files) {
+    if (file.language !== 'dockerfile') continue;
+    const fileNode = nodeId('file', file.rel);
+    upsertNode(nodes, { id: fileNode, kind: 'file', label: file.rel, file: file.rel });
+    for (const match of file.content.matchAll(/^(?:ENV|ARG)\s+([A-Z][A-Z0-9_]*)/gm)) {
+      const name = match[1];
+      if (!name) continue;
+      const envNode = nodeId('environment-variable', name);
+      upsertNode(nodes, { id: envNode, kind: 'environment-variable', label: name });
+      addEdge(edges, {
+        id: edgeId(fileNode, envNode, 'env-write'),
+        from: fileNode,
+        to: envNode,
+        kind: 'env-write',
+        confidence: 'explicit',
+        evidence: [location(file.rel, file.content, match.index ?? 0)],
+        label: `defines ${name}`,
+      });
+    }
+  }
+}
+
+export function linkCrossFileSuggestions(
+  nodes: Map<string, GraphNode>,
+  edges: Map<string, GraphEdge>,
+  fileRecords: Array<Pick<FileRecord, 'rel' | 'content'>>,
+): void {
+  // 1. Inferred Terraform variable -> uppercase ENV var suggestion
+  const envNodes = [...nodes.values()].filter((n) => n.kind === 'environment-variable');
+  const envByUpper = new Map(envNodes.map((n) => [n.label.toUpperCase(), n]));
+  for (const edge of [...edges.values()]) {
+    if (edge.kind === 'config-value' && edge.label === 'declares variable') {
+      const varNode = nodes.get(edge.to);
+      if (!varNode) continue;
+      const upper = varNode.label.toUpperCase();
+      const targetEnv = envByUpper.get(upper);
+      if (targetEnv && targetEnv.id !== varNode.id) {
+        addEdge(edges, {
+          id: edgeId(varNode.id, targetEnv.id, 'config-value'),
+          from: varNode.id,
+          to: targetEnv.id,
+          kind: 'config-value',
+          confidence: 'inferred',
+          inferred: true,
+          evidence: edge.evidence,
+          label: `may map to env ${targetEnv.label}`,
+        });
+      }
+    }
+  }
+
+  // 2. Inferred Prometheus scrape job_name -> Compose/K8s service suggestion
+  const serviceNodes = [...nodes.values()].filter(
+    (n) => n.kind === 'compose-service' || n.kind === 'kubernetes-resource',
+  );
+  for (const qNode of nodes.values()) {
+    if (qNode.kind !== 'query' || !qNode.label.startsWith('scrape:')) continue;
+    const jobName = qNode.label.slice('scrape:'.length).toLowerCase();
+    for (const svc of serviceNodes) {
+      const svcName = svc.label.split('/').pop()?.toLowerCase() ?? svc.label.toLowerCase();
+      if (svcName === jobName || svcName.includes(jobName) || jobName.includes(svcName)) {
+        const edgeEvidence = [...edges.values()].find((e) => e.to === qNode.id)?.evidence ?? [];
+        addEdge(edges, {
+          id: edgeId(qNode.id, svc.id, 'runtime-signal'),
+          from: qNode.id,
+          to: svc.id,
+          kind: 'runtime-signal',
+          confidence: 'inferred',
+          inferred: true,
+          evidence: edgeEvidence,
+          label: `may monitor ${svc.label}`,
+        });
+      }
+    }
+  }
+
+  // 3. Explicit file-reference edges across files
+  const byName = new Map<string, Array<Pick<FileRecord, 'rel' | 'content'>>>();
+  for (const file of fileRecords) {
+    const base = file.rel.split('/').pop() ?? file.rel;
+    const list = byName.get(base) ?? [];
+    list.push(file);
+    byName.set(base, list);
+  }
+  for (const file of fileRecords) {
+    const fileNode = nodeId('file', file.rel);
+    upsertNode(nodes, { id: fileNode, kind: 'file', label: file.rel, file: file.rel });
+    for (const [base, targets] of byName) {
+      if (targets.length !== 1 || targets[0]!.rel === file.rel) continue;
+      const index = file.content.indexOf(base);
+      if (index !== -1) {
+        addEdge(edges, {
+          id: edgeId(fileNode, nodeId('file', targets[0]!.rel), 'file-reference'),
+          from: fileNode,
+          to: nodeId('file', targets[0]!.rel),
+          kind: 'file-reference',
+          confidence: 'strong',
+          evidence: [location(file.rel, file.content, index)],
+          label: `references ${base}`,
+        });
+      }
+    }
+  }
+}
+
 export async function buildDevOpsGraph(rootInput: string): Promise<DevOpsGraph> {
   const root = resolve(rootInput);
   const files = await loadFiles(root);
@@ -405,17 +674,12 @@ export async function buildDevOpsGraph(rootInput: string): Promise<DevOpsGraph> 
   const edges = new Map<string, GraphEdge>();
 
   for (const file of files) {
-    const fileNode = nodeId('file', file.rel);
-    upsertNode(nodes, { id: fileNode, kind: 'file', label: file.rel, file: file.rel });
-    addSymbolReferenceEdges(nodes, edges, file, extractSymbols(file));
+    const extracted = extractSingleFileArtifacts(file);
+    for (const n of extracted.nodes) upsertNode(nodes, n);
+    for (const e of extracted.edges) addEdge(edges, e);
   }
 
-  extractEnvReads(nodes, edges, files);
-  extractCompose(nodes, edges, files);
-  extractTerraform(nodes, edges, files);
-  extractKubernetes(nodes, edges, files);
-  extractQueries(nodes, edges, files);
-  extractFileReferences(nodes, edges, files);
+  linkCrossFileSuggestions(nodes, edges, files);
 
   const explicitEdges = [...edges.values()].filter((e) => e.confidence === 'explicit' || e.confidence === 'strong');
   const inferredEdges = [...edges.values()].filter((e) => e.confidence === 'inferred');
@@ -431,6 +695,9 @@ export async function buildDevOpsGraph(rootInput: string): Promise<DevOpsGraph> 
       explicitEdges: explicitEdges.length,
       inferredEdges: inferredEdges.length,
       unsupportedEdges: unsupportedEdges.length,
+      cacheHits: 0,
+      cacheMisses: files.length,
+      incremental: false,
     },
   };
 }

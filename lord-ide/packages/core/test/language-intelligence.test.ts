@@ -9,9 +9,16 @@ import {
   resolveLspSpec,
   resolveLspSpecForFile,
   listLanguageContributions,
+  listDapLaunchPresets,
+  getLspInstallGuidance,
   ToolProcessManager,
   languageProcessSpecs,
+  StdioLspClient,
+  LspManager,
   buildDevOpsGraph,
+  getOrRefreshDevOpsGraph,
+  clearDevOpsGraphCache,
+  analyzeGraphImpact,
   graphForFile,
 } from '../src/index.js';
 
@@ -58,6 +65,102 @@ describe('language contributions', () => {
     // YAML schema rules ride along in initialization options
     const yamlLang = listLanguageContributions().find((l) => l.id === 'yaml');
     expect(yamlLang?.lsp?.initializationOptions?.['schemas']).toBeDefined();
+    expect(getLspInstallGuidance('main.tf')?.binary).toBe('terraform-ls');
+    expect(listDapLaunchPresets().some((p) => p.adapterId === 'debugpy')).toBe(true);
+    expect(resolveYamlSchema('charts/app/Chart.yaml', 'name: app')).toBe('helm-chart');
+  });
+});
+
+describe('LSP client and manager lifecycle', () => {
+  it('marks missing binaries as not-installed with install guidance', async () => {
+    const manager = new LspManager({ maxRestarts: 2 });
+    const client = new StdioLspClient(
+      { language: 'terraform', command: 'nonexistent-lsp-binary-lord-test', args: [] },
+      tmpdir(),
+    );
+    await expect(client.start()).rejects.toThrow(/not installed/i);
+    expect(client.state).toBe('not-installed');
+
+    // Verify LspManager status exposes install guidance
+    const status = manager.getStatus('terraform', tmpdir());
+    expect(status?.installGuidance?.binary).toBe('terraform-ls');
+    manager.disposeAll();
+  });
+
+  it('connects open/change/close, publishes diagnostics, and supports timeout/cancellation', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'lord-lsp-mock-'));
+    try {
+      const serverScript = join(root, 'mock-lsp.mjs');
+      await writeFile(
+        serverScript,
+        `
+        let buf = Buffer.alloc(0);
+        function send(obj) {
+          const body = JSON.stringify(obj);
+          process.stdout.write('Content-Length: ' + Buffer.byteLength(body, 'utf8') + '\\r\\n\\r\\n' + body);
+        }
+        process.stdin.on('data', (chunk) => {
+          buf = Buffer.concat([buf, chunk]);
+          for (;;) {
+            const idx = buf.indexOf('\\r\\n\\r\\n');
+            if (idx === -1) return;
+            const hdr = buf.slice(0, idx).toString('ascii');
+            const m = /Content-Length:\\s*(\\d+)/i.exec(hdr);
+            if (!m) { buf = buf.slice(idx + 4); continue; }
+            const len = Number(m[1]);
+            if (buf.length < idx + 4 + len) return;
+            const msg = JSON.parse(buf.slice(idx + 4, idx + 4 + len).toString('utf8'));
+            buf = buf.slice(idx + 4 + len);
+            if (msg.method === 'initialize') {
+              send({ jsonrpc: '2.0', id: msg.id, result: { capabilities: {} } });
+            } else if (msg.method === 'textDocument/didOpen' || msg.method === 'textDocument/didChange') {
+              send({
+                jsonrpc: '2.0',
+                method: 'textDocument/publishDiagnostics',
+                params: {
+                  uri: msg.params.textDocument.uri,
+                  diagnostics: [{ range: { start: { line: 0, character: 0 }, end: { line: 0, character: 4 } }, severity: 1, message: 'mock error' }],
+                },
+              });
+            } else if (msg.method === 'textDocument/hover') {
+              // intentionally slow if line === 99 to test timeout/abort
+              if (msg.params.position.line === 99) return;
+              send({ jsonrpc: '2.0', id: msg.id, result: { contents: [{ value: 'hover ok' }] } });
+            }
+          }
+        });
+        `,
+      );
+
+      const client = new StdioLspClient(
+        { language: 'terraform', command: process.execPath, args: [serverScript] },
+        root,
+      );
+      await client.start();
+      expect(client.state).toBe('ready');
+
+      // didChange auto-opens if didOpen wasn't called yet
+      client.didChange('main.tf', 'resource "x" "y" {}');
+      await new Promise((r) => setTimeout(r, 150));
+      expect(client.getDiagnostics('main.tf')).toHaveLength(1);
+
+      const hover = (await client.hover('main.tf', 0, 0)) as { contents: Array<{ value: string }> };
+      expect(hover.contents[0]!.value).toBe('hover ok');
+
+      // Timeout/cancellation on hung request
+      const ac = new AbortController();
+      setTimeout(() => ac.abort(), 50);
+      await expect(client.hover('main.tf', 99, 0, ac.signal)).rejects.toThrow(/cancelled/i);
+
+      // didClose clears diagnostics
+      client.didClose('main.tf');
+      expect(client.getDiagnostics('main.tf')).toHaveLength(0);
+
+      client.dispose();
+      expect(client.state).toBe('stopped');
+    } finally {
+      await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+    }
   });
 });
 
@@ -149,8 +252,68 @@ describe('devops evidence graph', () => {
 
       const fileEdges = graphForFile(graph, 'docker-compose.yml');
       expect(fileEdges.length).toBeGreaterThan(0);
+
+      // Incremental cache: second run hits cache without rescanning unchanged files
+      clearDevOpsGraphCache(root);
+      const cold = await getOrRefreshDevOpsGraph(root);
+      expect(cold.summary.incremental).toBe(false);
+      expect(cold.summary.cacheMisses).toBeGreaterThan(0);
+
+      const warm = await getOrRefreshDevOpsGraph(root);
+      expect(warm.summary.incremental).toBe(true);
+      expect(warm.summary.cacheHits).toBe(warm.summary.filesScanned);
+      expect(warm.summary.cacheMisses).toBe(0);
     } finally {
-      await rm(root, { recursive: true, force: true });
+      await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+    }
+  });
+
+  it('extracts Helm, Prometheus, and dashboard links, separates suggestions from facts, and recommends checks', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'lord-graph-stack-'));
+    try {
+      await mkdir(join(root, 'src'), { recursive: true });
+      await mkdir(join(root, 'helm'), { recursive: true });
+      await mkdir(join(root, 'infra'), { recursive: true });
+      await mkdir(join(root, 'monitoring'), { recursive: true });
+
+      await writeFile(join(root, 'src', 'server.ts'), 'export const db = process.env.DATABASE_URL;\n');
+      await writeFile(
+        join(root, 'docker-compose.yml'),
+        'services:\n  api:\n    image: lord-api:dev\n    environment:\n      - DATABASE_URL=postgres://localhost/app\n',
+      );
+      await writeFile(
+        join(root, 'helm', 'values.yaml'),
+        'image:\n  repository: lord-api\n  tag: v1\nenv:\n  DATABASE_URL: postgres://prod/app\n',
+      );
+      await writeFile(join(root, 'infra', 'variables.tf'), 'variable "database_url" {\n  type = string\n}\n');
+      await writeFile(
+        join(root, 'monitoring', 'prometheus.yml'),
+        'scrape_configs:\n  - job_name: api\n    metrics_path: /metrics\n',
+      );
+      await writeFile(
+        join(root, 'monitoring', 'dashboard.json'),
+        JSON.stringify({ panels: [{ targets: [{ expr: 'rate(http_requests_total[5m])' }] }] }),
+      );
+
+      const graph = await buildDevOpsGraph(root);
+      const inferredEdges = graph.edges.filter((e) => e.inferred === true && e.confidence === 'inferred');
+      expect(inferredEdges.length).toBeGreaterThan(0);
+
+      const impact = analyzeGraphImpact(graph, ['docker-compose.yml']);
+      const impactedPaths = impact.impactedFiles.map((f) => f.file);
+      expect(impactedPaths).toContain('src/server.ts');
+      expect(impactedPaths).toContain('helm/values.yaml');
+
+      const toolIds = impact.recommendations.map((r) => r.toolId);
+      expect(toolIds).toContain('docker.compose_config');
+      expect(toolIds).toContain('runner.exec');
+      expect(toolIds).toContain('security.trivy_fs');
+      for (const rec of impact.recommendations) {
+        expect(rec.supportingFiles.length).toBeGreaterThan(0);
+        expect(rec.evidence.length).toBeGreaterThan(0);
+      }
+    } finally {
+      await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
     }
   });
 
@@ -161,7 +324,7 @@ describe('devops evidence graph', () => {
       const graph = await buildDevOpsGraph(root);
       expect(graph.edges).toHaveLength(0);
     } finally {
-      await rm(root, { recursive: true, force: true });
+      await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
     }
   });
 });

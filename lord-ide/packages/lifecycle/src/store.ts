@@ -6,6 +6,7 @@ import { createHash, randomUUID } from 'crypto';
 import { mkdir, readdir, readFile, rename, stat, writeFile } from 'fs/promises';
 import { basename, join, resolve } from 'path';
 import { resolvePathInsideRoot, type ShellCommandResult } from '@lord/core';
+import { redactSecrets } from './policy.js';
 import type { ArtifactRef, LifecycleRun, LifecycleRunSummary } from './types.js';
 
 const RUN_ID_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/;
@@ -83,6 +84,7 @@ export class LifecycleRunStore {
     kind: ArtifactRef['kind'] = 'log',
     mediaType = 'text/plain; charset=utf-8',
   ): Promise<ArtifactRef> {
+    content = redactSecrets(content);
     if (Buffer.byteLength(content, 'utf8') > MAX_ARTIFACT_BYTES) {
       content = `${content.slice(0, MAX_ARTIFACT_BYTES)}\n[LORD] artifact truncated at ${MAX_ARTIFACT_BYTES} bytes`;
     }
@@ -125,6 +127,7 @@ export function toSummary(run: LifecycleRun): LifecycleRunSummary {
     id: run.id,
     title: run.title,
     goal: run.goal,
+    runType: run.runType ?? 'generic',
     status: run.status,
     workspaceRoot: run.workspaceRoot,
     actor: run.actor,

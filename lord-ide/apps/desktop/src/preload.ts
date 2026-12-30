@@ -6,6 +6,9 @@ import { contextBridge, ipcRenderer } from 'electron';
 const lordAPI = {
   getPlatform: (): Promise<string> => ipcRenderer.invoke('lord:get-platform'),
   getVersion: (): Promise<string> => ipcRenderer.invoke('lord:get-version'),
+  telemetryGet: (): Promise<unknown> => ipcRenderer.invoke('lord:telemetry:get'),
+  sessionSave: (payload: unknown): Promise<{ ok: boolean }> => ipcRenderer.invoke('lord:session:save', payload),
+  sessionLoad: (): Promise<unknown> => ipcRenderer.invoke('lord:session:load'),
   workspaceGet: (): Promise<string> => ipcRenderer.invoke('lord:workspace:get'),
   workspaceOpenFolder: (): Promise<string | null> => ipcRenderer.invoke('lord:workspace:open-folder'),
   nativeEditorOpen: (): Promise<void> => ipcRenderer.invoke('lord:native-editor:open'),

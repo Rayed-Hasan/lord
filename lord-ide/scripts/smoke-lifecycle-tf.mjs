@@ -32,7 +32,8 @@ try {
   console.log('gate ok:', e.message.slice(0, 60));
 }
 
-await svc.decideApproval(run.id, appr.id, { decision: 'approved', approver: 'smoke-reviewer' });
+const proof = await svc.createApprovalProof(run.id, appr.id, 'approved', 'smoke-reviewer');
+await svc.decideApproval(run.id, appr.id, { decision: 'approved', approver: 'smoke-reviewer', proof });
 const action = await svc.executeApprovedAction(run.id, appr.id);
 console.log('action', action.status, action.exitCode, (action.error || '').slice(0, 100));
 

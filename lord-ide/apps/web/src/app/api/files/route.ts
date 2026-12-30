@@ -30,6 +30,14 @@ export async function GET(request: Request) {
     if (fileParam !== null) {
       const full = safeResolve(workspaceRoot, fileParam);
       const info = await stat(full);
+      if (searchParams.get('stat') === '1') {
+        return Response.json({
+          ok: true,
+          path: fileParam,
+          mtimeMs: info.mtimeMs,
+          size: info.size,
+        });
+      }
       if (info.size > 1_000_000) {
         return Response.json({ ok: false, error: 'File exceeds 1MB preview limit' }, { status: 413 });
       }
@@ -39,6 +47,8 @@ export async function GET(request: Request) {
         path: fileParam,
         language: detectLanguage(full),
         content,
+        mtimeMs: info.mtimeMs,
+        size: info.size,
       });
     }
 
@@ -66,14 +76,37 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   try {
-    const body = (await request.json()) as { file?: string; content?: string; root?: string };
+    const body = (await request.json()) as {
+      file?: string;
+      content?: string;
+      root?: string;
+      expectedMtimeMs?: number;
+      force?: boolean;
+    };
     if (!body.file || typeof body.content !== 'string') {
       return Response.json({ ok: false, error: 'Missing file or content' }, { status: 400 });
     }
     const workspaceRoot = resolveWorkspaceRoot(body.root);
     const full = safeResolve(workspaceRoot, body.file);
+    if (!body.force && typeof body.expectedMtimeMs === 'number') {
+      const current = await stat(full).catch(() => null);
+      if (current && Math.abs(current.mtimeMs - body.expectedMtimeMs) > 1) {
+        const diskContent = await readFile(full, 'utf8').catch(() => '');
+        return Response.json(
+          {
+            ok: false,
+            conflict: true,
+            error: `File "${body.file}" was modified externally since you opened it.`,
+            currentMtimeMs: current.mtimeMs,
+            diskContent,
+          },
+          { status: 409 },
+        );
+      }
+    }
     await writeFile(full, body.content, 'utf8');
-    return Response.json({ ok: true, path: body.file });
+    const updated = await stat(full);
+    return Response.json({ ok: true, path: body.file, mtimeMs: updated.mtimeMs, size: updated.size });
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     return Response.json({ ok: false, error: message }, { status: 400 });

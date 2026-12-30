@@ -2,7 +2,7 @@
 // GET  /api/workspace?action=search&q=... | gitStatus | gitDiff&file=...
 // POST /api/workspace { action: 'gitStage' | 'gitUnstage' | 'gitCommit', file?, message? }
 
-import { readdir, readFile, stat } from 'fs/promises';
+import { mkdir, readdir, readFile, stat, writeFile } from 'fs/promises';
 import { join, relative, resolve } from 'path';
 import { resolvePathInsideRoot, rustSearchWorkspace, validateWorkspaceRoot } from '@lord/core';
 import { runCommand } from '@lord/testing';
@@ -112,6 +112,17 @@ export async function GET(request: Request) {
       return Response.json({ ok: true, diff: diffRes.stdout });
     }
 
+    if (action === 'sessionLoad') {
+      const sessionFile = resolvePathInsideRoot(workspaceRoot, '.lord/session.json');
+      const raw = await readFile(sessionFile, 'utf8').catch(() => null);
+      if (!raw) return Response.json({ ok: true, session: null });
+      try {
+        return Response.json({ ok: true, session: JSON.parse(raw) });
+      } catch {
+        return Response.json({ ok: true, session: null });
+      }
+    }
+
     return Response.json({ ok: false, error: `Unknown action: ${action}` }, { status: 400 });
   } catch (err) {
     return Response.json(
@@ -124,12 +135,21 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   try {
     const body = (await request.json()) as {
-      action: 'gitStage' | 'gitUnstage' | 'gitCommit';
+      action: 'gitStage' | 'gitUnstage' | 'gitCommit' | 'sessionSave';
       file?: string;
       message?: string;
+      session?: unknown;
       root?: string;
     };
     const workspaceRoot = resolveWorkspaceRoot(body.root);
+
+    if (body.action === 'sessionSave') {
+      const lordDir = resolvePathInsideRoot(workspaceRoot, '.lord');
+      await mkdir(lordDir, { recursive: true });
+      const sessionFile = resolvePathInsideRoot(workspaceRoot, '.lord/session.json');
+      await writeFile(sessionFile, JSON.stringify(body.session ?? {}, null, 2), 'utf8');
+      return Response.json({ ok: true });
+    }
 
     if (body.action === 'gitStage') {
       const safeFile = body.file ? resolvePathInsideRoot(workspaceRoot, body.file) : null;

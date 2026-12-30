@@ -4,7 +4,22 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import { X, ChevronRight, FileCode2, Save, Sparkles, Check, Loader2 } from 'lucide-react';
+import type { Monaco } from '@monaco-editor/react';
+import type * as monacoNs from 'monaco-editor';
 import { registerLspProviders, registerOperationalGrammars, type LspRequestContext } from '@/lib/lsp-monaco';
+
+interface LspStatusInfo {
+  state: 'idle' | 'starting' | 'ready' | 'not-installed' | 'failed' | 'stopped';
+  language: string;
+  command: string;
+  lastError?: string;
+  installGuidance?: {
+    binary: string;
+    summary: string;
+    commands: string[];
+    docsUrl?: string;
+  };
+}
 
 let lspProvidersRegistered = false;
 
@@ -19,6 +34,11 @@ export interface EditorTab {
   language: string;
   content: string;
   dirty: boolean;
+  mtimeMs?: number;
+  externalConflict?: {
+    currentMtimeMs: number;
+    diskContent: string;
+  };
 }
 
 export interface EditorDiagnostic {
@@ -39,6 +59,8 @@ interface EditorAreaProps {
   onCloseTab: (id: string) => void;
   onChangeContent: (id: string, value: string) => void;
   onSaveTab: (id: string) => void;
+  onReloadFromDisk?: (id: string) => void;
+  onForceOverwrite?: (id: string) => void;
   onDiagnosticsChange?: (file: string, diagnostics: EditorDiagnostic[]) => void;
 }
 
@@ -52,6 +74,8 @@ export function EditorArea({
   onCloseTab,
   onChangeContent,
   onSaveTab,
+  onReloadFromDisk,
+  onForceOverwrite,
   onDiagnosticsChange,
 }: EditorAreaProps) {
   const activeTab = tabs.find((t) => t.id === activeTabId) ?? tabs[0];
@@ -60,6 +84,10 @@ export function EditorArea({
   const [quickEditLoading, setQuickEditLoading] = useState(false);
   const [pendingDiff, setPendingDiff] = useState<{ tabId: string; original: string; proposed: string } | null>(null);
   const lspCtxRef = useRef<LspRequestContext>({});
+  const monacoRef = useRef<Monaco | null>(null);
+  const openedLspDocsRef = useRef<Set<string>>(new Set());
+  const [lspStatus, setLspStatus] = useState<LspStatusInfo | null>(null);
+  const [showLspHelp, setShowLspHelp] = useState(false);
 
   useEffect(() => {
     lspCtxRef.current = {
@@ -67,6 +95,25 @@ export function EditorArea({
       ...(workspaceRoot ? { workspaceRoot } : {}),
     };
   }, [activeTab?.path, workspaceRoot]);
+
+  // Close LSP documents when their tabs are closed
+  useEffect(() => {
+    const activePaths = new Set(tabs.map((t) => t.path).filter((p): p is string => Boolean(p)));
+    for (const openedPath of [...openedLspDocsRef.current]) {
+      if (!activePaths.has(openedPath)) {
+        openedLspDocsRef.current.delete(openedPath);
+        void fetch('/api/lsp', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            action: 'didClose',
+            filePath: openedPath,
+            ...(workspaceRoot ? { workspaceRoot } : {}),
+          }),
+        }).catch(() => {});
+      }
+    }
+  }, [tabs, workspaceRoot]);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -83,16 +130,34 @@ export function EditorArea({
   }, [activeTab, onSaveTab]);
 
   useEffect(() => {
-    if (!activeTab?.path || !onDiagnosticsChange) return;
-    if (activeTab.language === 'plaintext' || activeTab.language === 'markdown') return;
+    if (!activeTab?.path) {
+      setLspStatus(null);
+      return;
+    }
+    if (activeTab.language === 'plaintext' || activeTab.language === 'markdown') {
+      setLspStatus(null);
+      return;
+    }
     let cancelled = false;
+    const isFirstOpen = !openedLspDocsRef.current.has(activeTab.path);
+    const delay = isFirstOpen ? 50 : 450;
+
+    if (isFirstOpen) {
+      setLspStatus((prev) =>
+        prev && prev.language === activeTab.language
+          ? prev
+          : { state: 'starting', language: activeTab.language, command: activeTab.language },
+      );
+    }
+
     const timer = setTimeout(async () => {
       try {
+        const action = isFirstOpen ? 'didOpen' : 'didChange';
         const res = await fetch('/api/lsp', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            action: 'didChange',
+            action,
             language: activeTab.language,
             filePath: activeTab.path,
             content: activeTab.content,
@@ -102,30 +167,96 @@ export function EditorArea({
         const data = (await res.json()) as {
           ok?: boolean;
           available?: boolean;
+          status?: LspStatusInfo | null;
           diagnostics?: Array<{
             message: string;
             severity?: number;
-            range: { start: { line: number; character: number } };
+            range: {
+              start: { line: number; character: number };
+              end?: { line: number; character: number };
+            };
           }>;
         };
-        if (cancelled || !data.ok || !data.available) return;
-        const mapped: EditorDiagnostic[] = (data.diagnostics ?? []).map((d) => ({
-          file: activeTab.path!,
-          message: d.message,
-          severity: d.severity === 1 ? 'error' : d.severity === 2 ? 'warning' : 'info',
-          startLineNumber: d.range.start.line + 1,
-          startColumn: d.range.start.character + 1,
-        }));
-        onDiagnosticsChange(activeTab.path!, mapped);
-      } catch {
-        // ignore if LSP unavailable
+        if (cancelled) return;
+        if (data.status !== undefined) setLspStatus(data.status);
+        if (!data.ok || !data.available) return;
+        openedLspDocsRef.current.add(activeTab.path!);
+
+        const diags = data.diagnostics ?? [];
+        if (monacoRef.current) {
+          const models = monacoRef.current.editor.getModels();
+          const model = models.find((m: monacoNs.editor.ITextModel) =>
+            m.uri.path.endsWith(activeTab.path!) || m.uri.toString().includes(activeTab.path!),
+          );
+          if (model) {
+            monacoRef.current.editor.setModelMarkers(
+              model,
+              'lord-lsp',
+              diags.map((d) => ({
+                severity:
+                  d.severity === 1
+                    ? monacoRef.current!.MarkerSeverity.Error
+                    : d.severity === 2
+                      ? monacoRef.current!.MarkerSeverity.Warning
+                      : monacoRef.current!.MarkerSeverity.Info,
+                message: d.message,
+                startLineNumber: d.range.start.line + 1,
+                startColumn: d.range.start.character + 1,
+                endLineNumber: (d.range.end?.line ?? d.range.start.line) + 1,
+                endColumn: (d.range.end?.character ?? d.range.start.character + 1) + 1,
+              })),
+            );
+          }
+        }
+
+        if (onDiagnosticsChange) {
+          const mapped: EditorDiagnostic[] = diags.map((d) => ({
+            file: activeTab.path!,
+            message: d.message,
+            severity: d.severity === 1 ? 'error' : d.severity === 2 ? 'warning' : 'info',
+            startLineNumber: d.range.start.line + 1,
+            startColumn: d.range.start.character + 1,
+          }));
+          onDiagnosticsChange(activeTab.path!, mapped);
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setLspStatus({
+            state: 'failed',
+            language: activeTab.language,
+            command: activeTab.language,
+            lastError: err instanceof Error ? err.message : String(err),
+          });
+        }
       }
-    }, 450);
+    }, delay);
     return () => {
       cancelled = true;
       clearTimeout(timer);
     };
   }, [activeTab?.path, activeTab?.language, activeTab?.content, onDiagnosticsChange, workspaceRoot]);
+
+  const restartLsp = async () => {
+    if (!activeTab?.path) return;
+    setLspStatus((prev) => (prev ? { ...prev, state: 'starting' } : null));
+    try {
+      const res = await fetch('/api/lsp', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'restart',
+          language: activeTab.language,
+          filePath: activeTab.path,
+          ...(workspaceRoot ? { workspaceRoot } : {}),
+        }),
+      });
+      const data = (await res.json()) as { status?: LspStatusInfo | null };
+      if (data.status !== undefined) setLspStatus(data.status);
+      openedLspDocsRef.current.delete(activeTab.path);
+    } catch {
+      // ignore
+    }
+  };
 
   const runQuickEdit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -252,14 +383,109 @@ export function EditorArea({
               </React.Fragment>
             ))}
           </div>
-          <button
-            onClick={() => setQuickEditOpen((v) => !v)}
-            className="flex items-center gap-1 text-brand hover:underline shrink-0 ml-2"
-            title="Void Inline Quick Edit (Ctrl+K)"
-          >
-            <Sparkles size={11} />
-            <span>Quick Edit (Ctrl+K)</span>
-          </button>
+          <div className="flex items-center gap-2 shrink-0 ml-2">
+            {lspStatus && (
+              <div className="flex items-center gap-1.5">
+                <button
+                  onClick={() => setShowLspHelp((v) => !v)}
+                  className={`flex items-center gap-1 px-1.5 py-0.5 rounded border text-[11px] ${
+                    lspStatus.state === 'ready'
+                      ? 'border-success/40 text-success'
+                      : lspStatus.state === 'starting'
+                        ? 'border-warning/40 text-warning'
+                        : 'border-danger/40 text-danger'
+                  }`}
+                  title={lspStatus.lastError ?? `LSP ${lspStatus.command}: ${lspStatus.state}`}
+                >
+                  <span
+                    className={`w-1.5 h-1.5 rounded-full ${
+                      lspStatus.state === 'ready'
+                        ? 'bg-success'
+                        : lspStatus.state === 'starting'
+                          ? 'bg-warning animate-pulse'
+                          : 'bg-danger'
+                    }`}
+                  />
+                  <span>
+                    {lspStatus.command}: {lspStatus.state.replace('-', ' ')}
+                  </span>
+                </button>
+                {(lspStatus.state === 'failed' || lspStatus.state === 'not-installed') && (
+                  <button
+                    onClick={() => void restartLsp()}
+                    className="text-[11px] text-foreground-subtle hover:text-foreground underline"
+                    title="Retry / Restart language server"
+                  >
+                    Retry
+                  </button>
+                )}
+              </div>
+            )}
+            <button
+              onClick={() => setQuickEditOpen((v) => !v)}
+              className="flex items-center gap-1 text-brand hover:underline"
+              title="Void Inline Quick Edit (Ctrl+K)"
+            >
+              <Sparkles size={11} />
+              <span>Quick Edit (Ctrl+K)</span>
+            </button>
+          </div>
+        </div>
+      )}
+
+      {showLspHelp && lspStatus && (lspStatus.state === 'not-installed' || lspStatus.state === 'failed') && (
+        <div className="px-3 py-1.5 bg-header border-b border-border text-ui-xs flex flex-col gap-1 shrink-0">
+          <div className="flex items-center justify-between">
+            <span className="font-medium text-foreground">
+              {lspStatus.state === 'not-installed'
+                ? `${lspStatus.command} is not installed`
+                : `${lspStatus.command} failed`}
+            </span>
+            <button onClick={() => setShowLspHelp(false)} className="text-foreground-subtle hover:text-foreground">
+              <X size={12} />
+            </button>
+          </div>
+          {lspStatus.lastError && <span className="text-danger font-mono text-[11px]">{lspStatus.lastError}</span>}
+          {lspStatus.installGuidance && (
+            <div className="flex flex-col gap-0.5 text-foreground-subtle">
+              <span>{lspStatus.installGuidance.summary}</span>
+              {lspStatus.installGuidance.commands.map((cmd) => (
+                <code key={cmd} className="font-mono text-[11px] text-foreground bg-input px-1.5 py-0.5 rounded w-fit">
+                  {cmd}
+                </code>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* External file change conflict banner */}
+      {activeTab?.externalConflict && (
+        <div
+          className="px-3 py-1.5 bg-warning/15 border-b border-warning/40 text-ui-xs flex items-center justify-between gap-2 shrink-0"
+          data-testid="external-conflict-banner"
+        >
+          <span className="text-foreground font-medium">
+            External change detected: <span className="font-mono">{activeTab.path}</span> was modified on disk while you have unsaved edits.
+          </span>
+          <div className="flex items-center gap-2 shrink-0">
+            {onReloadFromDisk && (
+              <button
+                onClick={() => onReloadFromDisk(activeTab.id)}
+                className="px-2 py-0.5 rounded bg-surface border border-border hover:bg-surface-hover text-foreground"
+              >
+                Reload from Disk
+              </button>
+            )}
+            {onForceOverwrite && (
+              <button
+                onClick={() => onForceOverwrite(activeTab.id)}
+                className="px-2 py-0.5 rounded bg-warning text-background font-medium"
+              >
+                Overwrite Disk
+              </button>
+            )}
+          </div>
         </div>
       )}
 
@@ -347,6 +573,7 @@ export function EditorArea({
               value={activeTab.content}
               theme="lord-dark"
               beforeMount={(monaco) => {
+                monacoRef.current = monaco;
                 monaco.editor.defineTheme('lord-dark', {
                   base: 'vs-dark',
                   inherit: true,

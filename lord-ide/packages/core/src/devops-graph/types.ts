@@ -58,5 +58,38 @@ export interface DevOpsGraph {
     explicitEdges: number;
     inferredEdges: number;
     unsupportedEdges: number;
+    cacheHits?: number;
+    cacheMisses?: number;
+    incremental?: boolean;
   };
+}
+
+export interface ImpactedFile {
+  file: string;
+  reason: string;
+  confidence: EvidenceConfidence;
+  inferred: boolean;
+  viaNode?: string;
+  evidence: SourceLocation[];
+}
+
+export interface LifecycleRecommendation {
+  id: string;
+  stage: 'check' | 'proof';
+  toolId: string;
+  kind: string;
+  title: string;
+  input: Record<string, unknown>;
+  reason: string;
+  confidence: EvidenceConfidence;
+  suggested: boolean;
+  supportingFiles: string[];
+  supportingNodes: string[];
+  evidence: SourceLocation[];
+}
+
+export interface ImpactAnalysis {
+  changedFiles: string[];
+  impactedFiles: ImpactedFile[];
+  recommendations: LifecycleRecommendation[];
 }
