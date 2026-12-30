@@ -62,3 +62,6 @@ blob-report/
 # Temp
 tmp/
 temp/
+
+# LORD lifecycle run artifacts
+.lord/

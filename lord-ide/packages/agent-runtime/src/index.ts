@@ -15,6 +15,7 @@ import { generateId, errorMessage } from '@lord/core';
 import { SkillsRegistry } from '@lord/extensions';
 import { MCPHubManager, MCPConnectionPool } from '@lord/mcp-hub';
 import { PublicAPIRegistry } from '@lord/public-apis';
+import { LifecycleService, toolContract } from '@lord/lifecycle';
 import { createProvider, type LLMProvider, type StreamChunk } from './providers/index.js';
 import {
   WorkspaceTools,
@@ -68,6 +69,7 @@ export class AgentRuntime {
   public readonly mcpHub: MCPHubManager;
   public readonly mcpPool: MCPConnectionPool;
   public readonly publicApis: PublicAPIRegistry;
+  private readonly lifecycleServices = new Map<string, LifecycleService>();
 
   constructor(options?: {
     customSkillsDir?: string;
@@ -277,9 +279,131 @@ export class AgentRuntime {
         const res = await this.mcpPool.callTool(serverId, toolName, toolArgs);
         return JSON.stringify(res);
       }
+      if (name === 'lifecycle_tool') {
+        return await this.executeLifecycleTool(args, wsTools);
+      }
       return `Tool '${name}' is unavailable (missing workspaceRoot or unknown tool).`;
     } catch (err) {
       return `Tool '${name}' failed: ${errorMessage(err)}`;
+    }
+  }
+
+  private lifecycleService(workspaceRoot: string): LifecycleService {
+    let svc = this.lifecycleServices.get(workspaceRoot);
+    if (!svc) {
+      svc = new LifecycleService(workspaceRoot);
+      this.lifecycleServices.set(workspaceRoot, svc);
+    }
+    return svc;
+  }
+
+  /**
+   * Structured lifecycle surface for agents. Read/local-write tools execute
+   * directly; remote-mutate tools can only be requested as approvals — a human
+   * must approve them before `execute_approved` will run anything.
+   */
+  private async executeLifecycleTool(
+    args: Record<string, unknown>,
+    wsTools: WorkspaceTools | null,
+  ): Promise<string> {
+    const root = wsTools?.root;
+    if (!root) return 'lifecycle_tool requires a workspaceRoot.';
+    const svc = this.lifecycleService(root);
+    const op = String(args['op'] ?? 'call');
+    const str = (key: string) => (args[key] !== undefined ? String(args[key]) : undefined);
+    const rec = (key: string) => args[key] as Record<string, unknown> | undefined;
+
+    try {
+      switch (op) {
+        case 'list_tools':
+          return JSON.stringify(
+            svc.listTools().map((t) => ({ id: t.id, risk: t.risk, title: t.title })),
+          );
+        case 'create_run': {
+          const run = await svc.createRun({
+            goal: String(args['goal'] ?? ''),
+            title: str('title'),
+            actor: 'agent',
+          });
+          return JSON.stringify({ id: run.id, status: run.status });
+        }
+        case 'capture_change': {
+          const run = await svc.captureChange(String(args['runId'] ?? ''), {
+            summary: str('summary'),
+            notes: args['notes'] as string[] | undefined,
+          });
+          return JSON.stringify({ id: run.id, status: run.status });
+        }
+        case 'run_check': {
+          const check = await svc.runCheck(String(args['runId'] ?? ''), {
+            name: str('name'),
+            kind: args['kind'] as never,
+            toolId: String(args['toolId'] ?? ''),
+            input: rec('input'),
+          });
+          return JSON.stringify({ id: check.id, status: check.status, resultStatus: check.resultStatus });
+        }
+        case 'call': {
+          const toolId = String(args['toolId'] ?? '');
+          const contract = toolContract(toolId);
+          if (!contract) return `Unknown lifecycle tool: ${toolId}`;
+          if (contract.risk === 'remote-mutate') {
+            return `Tool ${toolId} is remote-mutate and cannot run directly. Use op=request_approval, then a human approves it before op=execute_approved.`;
+          }
+          const result = await svc.executeToolDirect(toolId, rec('input') ?? {});
+          return JSON.stringify(result.output);
+        }
+        case 'request_approval': {
+          const approval = await svc.requestApproval(String(args['runId'] ?? ''), {
+            environment: String(args['environment'] ?? ''),
+            summary: String(args['summary'] ?? ''),
+            toolId: String(args['toolId'] ?? ''),
+            input: rec('input'),
+            blastRadius: str('blastRadius'),
+            rollback: str('rollback'),
+          });
+          return JSON.stringify({ id: approval.id, decision: approval.decision, fingerprint: approval.fingerprint });
+        }
+        case 'execute_approved': {
+          const action = await svc.executeApprovedAction(
+            String(args['runId'] ?? ''),
+            String(args['approvalId'] ?? ''),
+            { actor: 'agent' },
+          );
+          return JSON.stringify({ id: action.id, status: action.status });
+        }
+        case 'add_proof': {
+          const proof = await svc.addProof(String(args['runId'] ?? ''), {
+            kind: (args['kind'] as never) ?? 'health',
+            environment: String(args['environment'] ?? ''),
+            toolId: String(args['toolId'] ?? ''),
+            input: rec('input'),
+            target: str('target'),
+            summary: str('summary'),
+          });
+          return JSON.stringify({ id: proof.id, status: proof.status });
+        }
+        case 'complete': {
+          const run = await svc.completeRun(String(args['runId'] ?? ''), str('summary'));
+          return JSON.stringify({ id: run.id, status: run.status });
+        }
+        case 'get_run': {
+          const run = await svc.getRun(String(args['runId'] ?? ''));
+          return JSON.stringify({
+            id: run.id,
+            status: run.status,
+            goal: run.goal,
+            checks: run.checks.map((c) => ({ name: c.name, resultStatus: c.resultStatus })),
+            approvals: run.approvals.map((a) => ({ id: a.id, decision: a.decision, environment: a.mutation.environment })),
+            actions: run.actions.map((a) => ({ toolId: a.toolId, status: a.status })),
+            proof: run.proof.map((p) => ({ kind: p.kind, status: p.status })),
+          });
+        }
+        default:
+          return `Unknown lifecycle op: ${op}`;
+      }
+    } catch (err) {
+      return `lifecycle_tool failed: ${errorMessage(err)}`;
     }
   }
 
@@ -334,7 +458,19 @@ You can inspect and propose edits to the developer's workspace using <lord_tool 
 - <lord_tool name="list_dir">{"path":"."}</lord_tool>
 - <lord_tool name="search_workspace">{"query":"symbolOrText","limit":20}</lord_tool>
 - <lord_tool name="propose_edit">{"path":"relative/path","patch":"<<<<<<< ORIGINAL\\n...\\n=======\\n...\\n>>>>>>> UPDATED"}</lord_tool>
-Edits proposed via \`propose_edit\` are shown to the user for review & apply.`;
+Edits proposed via \`propose_edit\` are shown to the user for review & apply.
+
+You can also drive the persisted lifecycle run via <lord_tool name="lifecycle_tool">{"op":"...", ...}</lord_tool>:
+- {"op":"create_run","goal":"..."} → {"id":"run-..."}
+- {"op":"capture_change","runId":"..."} records goal, git state, and diffs
+- {"op":"run_check","runId":"...","toolId":"workspace.read_file","input":{"path":"..."}} runs a typed check (read/local-write tools)
+- {"op":"call","toolId":"git.status","input":{}} executes a read/local-write tool directly
+- {"op":"request_approval","runId":"...","environment":"staging","summary":"...","toolId":"terraform.apply","input":{"cwd":"infra"}} asks a human to approve a remote mutation — you cannot approve it yourself
+- {"op":"execute_approved","runId":"...","approvalId":"..."} runs the mutation only after human approval
+- {"op":"add_proof","runId":"...","kind":"health","environment":"staging","toolId":"docker.health","input":{"container":"api"}}
+- {"op":"complete","runId":"..."} finishes the run once evidence exists
+- {"op":"get_run","runId":"..."} inspects recorded stages
+Remote mutations (terraform.apply/destroy, kubernetes.apply_manifest, helm.upgrade/rollback) ALWAYS require op=request_approval first.`;
     }
 
     const mcpEntries = Object.entries(context?.mcpTools ?? {}).filter(([, tools]) => tools.length > 0);

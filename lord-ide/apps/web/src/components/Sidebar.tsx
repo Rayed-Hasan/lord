@@ -18,6 +18,8 @@ import { TestingPanel } from './panels/TestingPanel';
 import { HereticPanel } from './panels/HereticPanel';
 import { OutlinePanel } from './panels/OutlinePanel';
 import { DataSciencePanel } from './panels/DataSciencePanel';
+import { LifecyclePanel } from './panels/LifecyclePanel';
+import { DebugPanel } from './panels/DebugPanel';
 
 interface FileEntry {
   name: string;
@@ -60,6 +62,8 @@ export function Sidebar({
           {panel === 'testing' && 'Testing Fortress'}
           {panel === 'heretic' && 'Heretic Model Lab'}
           {panel === 'data-science' && 'Data Science Suite'}
+          {panel === 'lifecycle' && 'Lifecycle Runs'}
+          {panel === 'debug' && 'Debug (DAP)'}
         </span>
         {panel === 'explorer' && onOpenFolder && (
           <button
@@ -92,6 +96,8 @@ export function Sidebar({
         {panel === 'testing' && <TestingPanel />}
         {panel === 'heretic' && <HereticPanel />}
         {panel === 'data-science' && <DataSciencePanel />}
+        {panel === 'lifecycle' && <LifecyclePanel workspaceRoot={workspaceRoot} />}
+        {panel === 'debug' && <DebugPanel workspaceRoot={workspaceRoot} />}
       </div>
     </div>
   );

@@ -15,6 +15,7 @@
     "@anthropic-ai/sdk": "^0.125.0",
     "@lord/core": "workspace:*",
     "@lord/extensions": "workspace:*",
+    "@lord/lifecycle": "workspace:^",
     "@lord/mcp-hub": "workspace:*",
     "@lord/public-apis": "workspace:*",
     "groq-sdk": "^1.6.0",

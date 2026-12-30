@@ -1,0 +1,11 @@
+{
+  "name": "lord-api",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Narrow-stack demo API for LORD lifecycle runs",
+  "scripts": {
+    "start": "node src/server.js",
+    "test": "node --test"
+  }
+}

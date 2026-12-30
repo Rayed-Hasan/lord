@@ -31,6 +31,13 @@ export const LANGUAGE_CONTRIBUTIONS: LanguageContribution[] = [
     textMateScope: 'source.python',
     treeSitterGrammar: 'python',
     lsp: { command: 'pyright-langserver', args: ['--stdio'], fileTypes: ['python'] },
+    dap: {
+      id: 'debugpy',
+      command: 'python',
+      args: ['-m', 'debugpy.adapter'],
+      fileTypes: ['python'],
+      configuration: { type: 'python', request: 'launch' },
+    },
     tasks: [
       { id: 'test', label: 'Test', kind: 'test', command: 'pytest', args: [], requiresApproval: false },
     ],
@@ -43,6 +50,13 @@ export const LANGUAGE_CONTRIBUTIONS: LanguageContribution[] = [
     textMateScope: 'source.rust',
     treeSitterGrammar: 'rust',
     lsp: { command: 'rust-analyzer', args: [], fileTypes: ['rust'] },
+    dap: {
+      id: 'lldb-dap',
+      command: 'lldb-dap',
+      args: [],
+      fileTypes: ['rust'],
+      configuration: { type: 'lldb', request: 'launch' },
+    },
     tasks: [
       { id: 'check', label: 'Check', kind: 'build', command: 'cargo', args: ['check'], requiresApproval: false },
       { id: 'test', label: 'Test', kind: 'test', command: 'cargo', args: ['test'], requiresApproval: false },
@@ -56,6 +70,13 @@ export const LANGUAGE_CONTRIBUTIONS: LanguageContribution[] = [
     textMateScope: 'source.go',
     treeSitterGrammar: 'go',
     lsp: { command: 'gopls', args: [], fileTypes: ['go'] },
+    dap: {
+      id: 'delve-dap',
+      command: 'dlv',
+      args: ['dap'],
+      fileTypes: ['go'],
+      configuration: { type: 'go', request: 'launch', mode: 'debug' },
+    },
     tasks: [
       { id: 'test', label: 'Test', kind: 'test', command: 'go', args: ['test', './...'], requiresApproval: false },
     ],

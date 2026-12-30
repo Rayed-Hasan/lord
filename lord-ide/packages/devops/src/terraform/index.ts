@@ -137,19 +137,21 @@ export class TerraformService {
 
   public async apply(
     cwd: string,
-    options: { planFile?: string; varFile?: string; autoApprove?: boolean } = {},
+    options: { planFile?: string; varFile?: string; vars?: Record<string, string>; autoApprove?: boolean } = {},
   ): Promise<ShellCommandResult> {
     const args = ['apply', '-input=false', '-no-color'];
     if (options.autoApprove !== false) args.push('-auto-approve');
     if (options.varFile) args.push(`-var-file=${options.varFile}`);
+    for (const [k, v] of Object.entries(options.vars ?? {})) args.push('-var', `${k}=${v}`);
     if (options.planFile) args.push(options.planFile);
     return this.executor.exec(this.bin, args, { cwd });
   }
 
-  public async destroy(cwd: string, options: { varFile?: string; autoApprove?: boolean } = {}): Promise<ShellCommandResult> {
+  public async destroy(cwd: string, options: { varFile?: string; vars?: Record<string, string>; autoApprove?: boolean } = {}): Promise<ShellCommandResult> {
     const args = ['destroy', '-input=false', '-no-color'];
     if (options.autoApprove !== false) args.push('-auto-approve');
     if (options.varFile) args.push(`-var-file=${options.varFile}`);
+    for (const [k, v] of Object.entries(options.vars ?? {})) args.push('-var', `${k}=${v}`);
     return this.executor.exec(this.bin, args, { cwd });
   }
 

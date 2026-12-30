@@ -1,6 +1,7 @@
 export * from './types.js';
 export * from './contributions.js';
 export * from './process-manager.js';
+export * from './dap.js';
 
 import type { LanguageContribution } from './types.js';
 import { LANGUAGE_CONTRIBUTIONS } from './contributions.js';

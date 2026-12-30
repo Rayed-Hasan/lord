@@ -58,8 +58,8 @@ export async function executeDevOpsAction(
       if (req.action === 'validate') return tf.validate(cwd);
       if (req.action === 'plan') return tf.plan(cwd, p as { varFile?: string; vars?: Record<string, string>; out?: string; destroy?: boolean });
       if (req.action === 'detectDrift') return tf.detectDrift(cwd, p as { varFile?: string; vars?: Record<string, string> });
-      if (req.action === 'apply') return tf.apply(cwd, p as { planFile?: string; varFile?: string; autoApprove?: boolean });
-      if (req.action === 'destroy') return tf.destroy(cwd, p as { varFile?: string; autoApprove?: boolean });
+      if (req.action === 'apply') return tf.apply(cwd, p as { planFile?: string; varFile?: string; vars?: Record<string, string>; autoApprove?: boolean });
+      if (req.action === 'destroy') return tf.destroy(cwd, p as { varFile?: string; vars?: Record<string, string>; autoApprove?: boolean });
       if (req.action === 'stateList') return tf.stateList(cwd);
       if (req.action === 'outputs') return tf.outputs(cwd);
       if (req.action === 'workspaceList') return tf.workspaceList(cwd);

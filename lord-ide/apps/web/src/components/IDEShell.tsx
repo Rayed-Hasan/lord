@@ -83,6 +83,7 @@ export function IDEShell() {
   const [workspaceRoot, setWorkspaceRoot] = useState<string>('');
   const [workspaceName, setWorkspaceName] = useState<string>('lord');
   const [diagnosticsByFile, setDiagnosticsByFile] = useState<Record<string, EditorDiagnostic[]>>({});
+  const [pendingApprovals, setPendingApprovals] = useState(0);
   const [openFolderModal, setOpenFolderModal] = useState(false);
   const [folderInput, setFolderInput] = useState('');
 
@@ -197,6 +198,32 @@ export function IDEShell() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
 
+  // Poll lifecycle runs so pending remote-mutation approvals surface as a badge.
+  useEffect(() => {
+    let cancelled = false;
+    const poll = async () => {
+      try {
+        const rootQs = workspaceRoot ? `&root=${encodeURIComponent(workspaceRoot)}` : '';
+        const res = await fetch(`/api/lifecycle?view=runs${rootQs}`);
+        const data = (await res.json()) as {
+          ok?: boolean;
+          runs?: Array<{ pendingApprovals?: number }>;
+        };
+        if (cancelled || !data.ok) return;
+        const total = (data.runs ?? []).reduce((sum, r) => sum + (r.pendingApprovals ?? 0), 0);
+        setPendingApprovals(total);
+      } catch {
+        // API unavailable — keep last known count
+      }
+    };
+    void poll();
+    const timer = setInterval(() => void poll(), 15_000);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [workspaceRoot]);
+
   const startDragLeft = (e: React.MouseEvent) => {
     e.preventDefault();
     const startX = e.clientX;
@@ -272,6 +299,8 @@ export function IDEShell() {
       { label: 'Testing Fortress', onClick: () => setActiveSidebarPanel('testing') },
       { label: 'Heretic Model Lab', onClick: () => setActiveSidebarPanel('heretic') },
       { label: 'Data Science Suite', onClick: () => setActiveSidebarPanel('data-science') },
+      { label: 'Lifecycle Runs', onClick: () => setActiveSidebarPanel('lifecycle') },
+      { label: 'Debug (DAP)', onClick: () => setActiveSidebarPanel('debug') },
       { label: 'Toggle Agent Sidebar', onClick: () => setAgentSidebarOpen((v) => !v) },
     ],
     Go: [
@@ -281,6 +310,8 @@ export function IDEShell() {
     Run: [
       { label: 'Open Testing Fortress (Selenium / Playwright)', onClick: () => setActiveSidebarPanel('testing') },
       { label: 'Open DevOps Command Center', onClick: () => setActiveSidebarPanel('devops') },
+      { label: 'Open Lifecycle Runs', onClick: () => setActiveSidebarPanel('lifecycle') },
+      { label: 'Open Debug (DAP)', onClick: () => setActiveSidebarPanel('debug') },
     ],
     Terminal: [
       { label: 'Toggle Integrated Terminal', shortcut: 'Ctrl+`', onClick: () => setTerminalOpen((v) => !v) },
@@ -393,6 +424,7 @@ export function IDEShell() {
           onToggleAgent={() => setAgentSidebarOpen((v) => !v)}
           onOpenSettings={() => setSettingsOpen(true)}
           agentOpen={agentSidebarOpen}
+          badges={{ lifecycle: pendingApprovals }}
         />
 
         {activeSidebarPanel && (
@@ -582,6 +614,8 @@ export function IDEShell() {
                 { label: 'View: Open Testing Fortress (Selenium / Playwright)', run: () => setActiveSidebarPanel('testing') },
                 { label: 'View: Open Heretic Model Lab', run: () => setActiveSidebarPanel('heretic') },
                 { label: 'View: Open Data Science Suite', run: () => setActiveSidebarPanel('data-science') },
+                { label: 'View: Open Lifecycle Runs', run: () => setActiveSidebarPanel('lifecycle') },
+                { label: 'View: Open Debug (DAP)', run: () => setActiveSidebarPanel('debug') },
                 { label: 'Git: Open Source Control', run: () => setActiveSidebarPanel('git') },
                 { label: 'Preferences: Open Settings & BYOA', run: () => setSettingsOpen(true) },
               ]
